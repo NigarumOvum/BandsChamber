@@ -39,12 +39,14 @@ import { readStoredRaw, useCurrentUserId, usePersistentState, userKey, writeStor
 import type { MusicPartitureRecord } from "@/lib/music/types";
 import {
   NOTE_DIVISIONS,
+  multiFretboardToAscii,
   reconcileTabGridRows,
   secondsPerStep,
   stepsPerBar,
   stepsPerBeat,
   type NoteDivision,
   type TimeSignature,
+  type TabFretboardTrack,
 } from "@/lib/music/tab-grid";
 import { parseMidiFile, type MidiTrackData, type ParsedMidi } from "@/lib/music/midi-parser";
 import {
@@ -71,6 +73,14 @@ type GridRow = {
   cells: string[];
 };
 
+export type FretboardTrack = {
+  id: string;
+  name: string;
+  instrument: InstrumentType;
+  tuningId: string;
+  grid: GridRow[];
+};
+
 type FretboardComposition = {
   version: 1 | 2;
   instrument: InstrumentType;
@@ -81,17 +91,17 @@ type FretboardComposition = {
   noteLength: number;
   columnCount: number;
   grid: GridRow[];
+  fretboards?: FretboardTrack[];
 };
 
 type TabHistorySnapshot = {
-  instrument: InstrumentType;
-  tuningId: string;
   bpm: number;
   timeSignature: TimeSignature;
   noteDivision: NoteDivision;
   noteLength: number;
   columnCount: number;
-  grid: GridRow[];
+  fretboards: FretboardTrack[];
+  activeFretboardId: string;
 };
 
 const TIME_SIGNATURES: TimeSignature[] = [
@@ -168,12 +178,47 @@ function parseFretboardComposition(content: string): FretboardComposition | null
       return null;
     }
 
+    let parsedFretboards: FretboardTrack[] | undefined;
+    if (Array.isArray(candidate.fretboards) && candidate.fretboards.length > 0) {
+      const validFretboards = candidate.fretboards.filter((fb) =>
+        fb &&
+        typeof fb.id === "string" &&
+        typeof fb.name === "string" &&
+        INSTRUMENT_TYPES.includes(fb.instrument) &&
+        typeof fb.tuningId === "string" &&
+        Array.isArray(fb.grid) &&
+        fb.grid.length > 0 &&
+        fb.grid.every((r) =>
+          r &&
+          typeof r.label === "string" &&
+          Array.isArray(r.cells) &&
+          r.cells.length === candidate.columnCount
+        )
+      );
+      if (validFretboards.length > 0) {
+        parsedFretboards = validFretboards;
+      }
+    }
+
+    if (!parsedFretboards) {
+      parsedFretboards = [
+        {
+          id: "fretboard-1",
+          name: `Fretboard 1 (${candidate.instrument})`,
+          instrument: candidate.instrument as InstrumentType,
+          tuningId: candidate.tuningId as string,
+          grid: candidate.grid as GridRow[],
+        },
+      ];
+    }
+
     return {
       ...candidate,
       version: 2,
       timeSignature: meter,
       noteDivision: candidate.noteDivision ?? 16,
       noteLength: candidate.noteLength ?? 100,
+      fretboards: parsedFretboards,
     } as FretboardComposition;
   } catch {
     return null;
@@ -330,9 +375,32 @@ export function TabStudioClient() {
   const schedulerRef = useRef<number | null>(null);
   const gridViewportRef = useRef<HTMLDivElement>(null);
 
-  const [instrument, setInstrument] = useState<InstrumentType>("Steel");
-  const [tuningId, setTuningId] = useState<string>("guitar-standard");
   const [columnCount, setColumnCount] = useState(16);
+  const [fretboards, setFretboards] = useState<FretboardTrack[]>(() => [
+    {
+      id: "fretboard-1",
+      name: "Fretboard 1 (Steel Guitar)",
+      instrument: "Steel",
+      tuningId: "guitar-standard",
+      grid: buildEmptyGrid(stringsFromTuning(GUITAR_TUNINGS[0]), 16),
+    },
+  ]);
+  const [activeFretboardId, setActiveFretboardId] = useState<string>("fretboard-1");
+
+  const activeFretboard = useMemo(() => {
+    return fretboards.find((f) => f.id === activeFretboardId) || fretboards[0] || {
+      id: "fretboard-1",
+      name: "Fretboard 1 (Steel Guitar)",
+      instrument: "Steel" as InstrumentType,
+      tuningId: "guitar-standard",
+      grid: buildEmptyGrid(stringsFromTuning(GUITAR_TUNINGS[0]), columnCount),
+    };
+  }, [fretboards, activeFretboardId, columnCount]);
+
+  const instrument = activeFretboard.instrument;
+  const tuningId = activeFretboard.tuningId;
+  const grid = activeFretboard.grid;
+
   const [isPlaying, setIsPlaying] = useState(false);
   const [loopPlayback, setLoopPlayback] = useState(false);
   const [bpm, setBpm] = useState(120);
@@ -355,6 +423,7 @@ export function TabStudioClient() {
     ? userKey(userId, `tab_studio_draft:${selectedSongId}`)
     : TAB_DRAFT_KEY;
   const lastWrittenDraftRef = useRef<string | null>(null);
+  const autoLoadedSongIdRef = useRef<string | null>(null);
 
   // Multi-track MIDI separation state
   const [multiTracks, setMultiTracks] = useState<MultiTrackItem[]>([]);
@@ -370,7 +439,16 @@ export function TabStudioClient() {
 
   const strings = useMemo(() => stringsFromTuning(activeTuning), [activeTuning]);
 
-  const [grid, setGrid] = useState<GridRow[]>(() => buildEmptyGrid(stringsFromTuning(GUITAR_TUNINGS[0]), 16));
+  const setGrid = useCallback((updater: GridRow[] | ((current: GridRow[]) => GridRow[])) => {
+    setFretboards((current) =>
+      current.map((fb) => {
+        if (fb.id !== activeFretboardId && fb.id !== (current[0]?.id ?? "")) return fb;
+        const nextGrid = typeof updater === "function" ? updater(fb.grid) : updater;
+        return { ...fb, grid: nextGrid };
+      })
+    );
+  }, [activeFretboardId]);
+
   const historyReadyRef = useRef(false);
   const skipHistoryRef = useRef(false);
   const previousHistorySnapshotRef = useRef<TabHistorySnapshot | null>(null);
@@ -379,16 +457,16 @@ export function TabStudioClient() {
   const [historyAvailability, setHistoryAvailability] = useState({ key: draftKey, canUndo: false, canRedo: false });
   const measureSteps = stepsPerBar(timeSignature, noteDivision);
   const beatSteps = stepsPerBeat(timeSignature, noteDivision);
+
   const historySnapshot = useMemo<TabHistorySnapshot>(() => ({
-    instrument,
-    tuningId,
     bpm,
     timeSignature,
     noteDivision,
     noteLength,
     columnCount,
-    grid,
-  }), [instrument, tuningId, bpm, timeSignature, noteDivision, noteLength, columnCount, grid]);
+    fretboards,
+    activeFretboardId,
+  }), [bpm, timeSignature, noteDivision, noteLength, columnCount, fretboards, activeFretboardId]);
 
   const syncHistoryAvailability = useCallback(() => {
     setHistoryAvailability({
@@ -399,14 +477,13 @@ export function TabStudioClient() {
   }, [draftKey]);
 
   const applyHistorySnapshot = useCallback((snapshot: TabHistorySnapshot) => {
-    setInstrument(snapshot.instrument);
-    setTuningId(snapshot.tuningId);
     setBpm(snapshot.bpm);
     setTimeSignature(snapshot.timeSignature);
     setNoteDivision(snapshot.noteDivision);
     setNoteLength(snapshot.noteLength);
     setColumnCount(snapshot.columnCount);
-    setGrid(snapshot.grid);
+    setFretboards(snapshot.fretboards);
+    setActiveFretboardId(snapshot.activeFretboardId);
   }, []);
 
   const undoComposition = useCallback(() => {
@@ -443,37 +520,122 @@ export function TabStudioClient() {
     return () => window.removeEventListener("keydown", handleHistoryShortcut);
   }, [handleHistoryShortcut]);
 
-  function changeInstrument(nextInstrument: InstrumentType) {
-    const nextOptions = nextInstrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
-    const nextTuning = nextOptions.find((preset) => preset.id === tuningId) ?? nextOptions[0];
+  function changeFretboardInstrument(fretboardId: string, nextInst: InstrumentType) {
+    const nextOptions = nextInst === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
+    const nextTuning = nextOptions[0];
     const nextStrings = stringsFromTuning(nextTuning);
+    setFretboards((current) =>
+      current.map((fb) => {
+        if (fb.id !== fretboardId) return fb;
+        return {
+          ...fb,
+          instrument: nextInst,
+          tuningId: nextTuning.id,
+          grid: reconcileTabGridRows(
+            fb.grid,
+            nextStrings.map((s) => s.label),
+            columnCount,
+          ),
+        };
+      })
+    );
+  }
 
-    setInstrument(nextInstrument);
-    setTuningId(nextTuning.id);
-    setGrid((current) => reconcileTabGridRows(
-      current,
-      nextStrings.map((string) => string.label),
-      current[0]?.cells.length || columnCount,
-    ));
+  function changeFretboardTuning(fretboardId: string, nextTuningId: string) {
+    setFretboards((current) =>
+      current.map((fb) => {
+        if (fb.id !== fretboardId) return fb;
+        const opts = fb.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
+        const nextTuning = opts.find((t) => t.id === nextTuningId) ?? opts[0];
+        const nextStrings = stringsFromTuning(nextTuning);
+        return {
+          ...fb,
+          tuningId: nextTuning.id,
+          grid: reconcileTabGridRows(
+            fb.grid,
+            nextStrings.map((s) => s.label),
+            columnCount,
+          ),
+        };
+      })
+    );
+  }
+
+  function addFretboard() {
+    const nextNum = fretboards.length + 1;
+    const defaultInst: InstrumentType = fretboards.some((f) => f.instrument === "Bass") ? "Steel" : "Bass";
+    const tuningOpts = defaultInst === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
+    const newTuning = tuningOpts[0];
+    const newStrings = stringsFromTuning(newTuning);
+    const newFretboard: FretboardTrack = {
+      id: `fretboard-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: `Fretboard ${nextNum} (${defaultInst})`,
+      instrument: defaultInst,
+      tuningId: newTuning.id,
+      grid: buildEmptyGrid(newStrings, columnCount),
+    };
+    setFretboards((current) => [...current, newFretboard]);
+    setActiveFretboardId(newFretboard.id);
+    toast.success(`Added ${newFretboard.name}`);
+  }
+
+  function removeFretboard(id: string) {
+    if (fretboards.length <= 1) {
+      toast.error("Cannot remove the only fretboard");
+      return;
+    }
+    const target = fretboards.find((fb) => fb.id === id);
+    setFretboards((current) => current.filter((fb) => fb.id !== id));
+    if (activeFretboardId === id) {
+      const remaining = fretboards.filter((fb) => fb.id !== id);
+      setActiveFretboardId(remaining[0]?.id ?? "");
+    }
+    toast.message(`Removed ${target?.name ?? "fretboard"}`);
+  }
+
+  function updateFretboardCell(fretboardId: string, rowIdx: number, columnIdx: number, value: string) {
+    setFretboards((current) =>
+      current.map((fb) => {
+        if (fb.id !== fretboardId) return fb;
+        const nextGrid = fb.grid.map((gridRow, gridRowIdx) => {
+          if (gridRowIdx !== rowIdx) return gridRow;
+          const cells = [...gridRow.cells];
+          cells[columnIdx] = value;
+          return { ...gridRow, cells };
+        });
+        return { ...fb, grid: nextGrid };
+      })
+    );
+  }
+
+  function changeInstrument(nextInstrument: InstrumentType) {
+    changeFretboardInstrument(activeFretboard.id, nextInstrument);
   }
 
   function changeTuning(nextTuningId: string) {
-    const nextTuning = tuningOptions.find((preset) => preset.id === nextTuningId);
-    if (!nextTuning) return;
-
-    const nextStrings = stringsFromTuning(nextTuning);
-    setTuningId(nextTuning.id);
-    setGrid((current) => reconcileTabGridRows(
-      current,
-      nextStrings.map((string) => string.label),
-      current[0]?.cells.length || columnCount,
-    ));
+    changeFretboardTuning(activeFretboard.id, nextTuningId);
   }
 
-  const asciiPreview = useMemo(
-    () => gridToAscii(grid, instrument, bpm, activeTuning.name, timeSignature, noteDivision, noteLength),
-    [grid, instrument, bpm, activeTuning.name, timeSignature, noteDivision, noteLength],
-  );
+  const asciiPreview = useMemo(() => {
+    return multiFretboardToAscii(
+      fretboards.map((fb) => {
+        const opts = fb.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
+        const t = opts.find((preset) => preset.id === fb.tuningId) || opts[0];
+        return {
+          id: fb.id,
+          name: fb.name,
+          instrument: fb.instrument,
+          tuningId: fb.tuningId,
+          tuningName: t.name,
+          grid: fb.grid,
+        };
+      }),
+      bpm,
+      timeSignature,
+      noteDivision,
+      noteLength,
+    );
+  }, [fretboards, bpm, timeSignature, noteDivision, noteLength]);
   const gridStepCount = grid[0]?.cells.length ?? columnCount;
   const barCount = Math.ceil(gridStepCount / measureSteps);
   const baseStepWidth = Math.max(34, Math.min(48, (gridViewportWidth - 64) / gridStepCount));
@@ -545,14 +707,14 @@ export function TabStudioClient() {
     return curve;
   }, []);
 
-  const playPluck = useCallback((fret: number, stringIdx: number, time: number, duration: number) => {
-    if (fret < 0 || Number.isNaN(fret) || stringIdx >= strings.length) return;
+  const playPluck = useCallback((fret: number, stringIdx: number, inst: InstrumentType, fbStrings: StringFreq[], time: number, duration: number) => {
+    if (fret < 0 || Number.isNaN(fret) || stringIdx >= fbStrings.length) return;
     const ctx = getAudioContext();
-    const freq = strings[stringIdx].base * 2 ** (fret / 12);
+    const freq = fbStrings[stringIdx].base * 2 ** (fret / 12);
     const masterGain = ctx.createGain();
     masterGain.gain.setValueAtTime(0.3, time);
 
-    if (instrument === "Overdrive") {
+    if (inst === "Overdrive") {
       const shaper = ctx.createWaveShaper();
       shaper.curve = createOverdriveCurve();
       shaper.oversample = "4x";
@@ -564,9 +726,9 @@ export function TabStudioClient() {
 
     // Shared pluck engine: real samples when loaded, Karplus-Strong string otherwise.
     const pluck: PluckInstrument =
-      instrument === "Nylon" ? "guitar-nylon" : instrument === "Bass" ? "bass" : "guitar-steel";
+      inst === "Nylon" ? "guitar-nylon" : inst === "Bass" ? "bass" : "guitar-steel";
     playReferencePluck(ctx, freq, pluck, time, 0.9, masterGain, duration);
-  }, [createOverdriveCurve, getAudioContext, instrument, strings]);
+  }, [createOverdriveCurve, getAudioContext]);
 
   const playMetronomeClick = useCallback((time: number, accent: boolean) => {
     const ctx = getAudioContext();
@@ -592,11 +754,19 @@ export function TabStudioClient() {
       if (metronome && step % beatSteps === 0) {
         playMetronomeClick(time, step % measureSteps === 0);
       }
-      grid.forEach((row, stringIdx) => {
-        const cell = row.cells[step];
-        if (cell !== "-" && cell !== "") {
-          playPluck(parseInt(cell, 10), stringIdx, time, stepDuration * (noteLength / 100));
-        }
+      fretboards.forEach((fb) => {
+        const tuningOpts = fb.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
+        const fbTuning = tuningOpts.find((t) => t.id === fb.tuningId) || tuningOpts[0];
+        const fbStrings = stringsFromTuning(fbTuning);
+        fb.grid.forEach((row, stringIdx) => {
+          const cell = row.cells[step];
+          if (cell !== "-" && cell !== "" && cell !== undefined) {
+            const fretNum = parseInt(cell, 10);
+            if (!Number.isNaN(fretNum) && fretNum >= 0 && stringIdx < fbStrings.length) {
+              playPluck(fretNum, stringIdx, fb.instrument, fbStrings, time, stepDuration * (noteLength / 100));
+            }
+          }
+        });
       });
     };
 
@@ -606,8 +776,9 @@ export function TabStudioClient() {
       if (nextStepTime < now - LOOKAHEAD_SECONDS) {
         nextStepTime = now + 0.05;
       }
+      const maxColumns = fretboards[0]?.grid[0]?.cells.length ?? columnCount;
       while (nextStepTime < now + LOOKAHEAD_SECONDS) {
-        if (currentStep >= grid[0].cells.length) {
+        if (currentStep >= maxColumns) {
           if (!loopPlayback) {
             setIsPlaying(false);
             setPlayhead(-1);
@@ -634,7 +805,8 @@ export function TabStudioClient() {
     noteLength,
     beatSteps,
     measureSteps,
-    grid,
+    fretboards,
+    columnCount,
     loopPlayback,
     metronome,
     getAudioContext,
@@ -653,6 +825,7 @@ export function TabStudioClient() {
       setSavedPartitures([]);
       setActivePartitureId(null);
       setCompositionTitle("");
+      autoLoadedSongIdRef.current = null;
       return;
     }
 
@@ -662,7 +835,22 @@ export function TabStudioClient() {
     setLoadingPartitures(true);
     void fetchPartitures(selectedSongId)
       .then((payload) => {
-        if (!cancelled) setSavedPartitures(payload.partitures);
+        if (!cancelled) {
+          setSavedPartitures(payload.partitures);
+          // Auto-load last saved composition for this song
+          if (payload.partitures.length > 0 && autoLoadedSongIdRef.current !== selectedSongId) {
+            const sorted = [...payload.partitures].sort((a, b) => {
+              const timeA = new Date(a.updatedAt || a.createdAt).getTime();
+              const timeB = new Date(b.updatedAt || b.createdAt).getTime();
+              return timeB - timeA;
+            });
+            const lastSaved = sorted[0];
+            if (lastSaved) {
+              autoLoadedSongIdRef.current = selectedSongId;
+              loadPartiture(lastSaved, { autoLoaded: true });
+            }
+          }
+        }
       })
       .catch(() => {
         if (!cancelled) setSavedPartitures([]);
@@ -682,6 +870,8 @@ export function TabStudioClient() {
 
     try {
       const draft = JSON.parse(raw) as {
+        fretboards?: FretboardTrack[];
+        activeFretboardId?: string;
         grid?: GridRow[];
         bpm?: number;
         instrument?: InstrumentType;
@@ -690,54 +880,54 @@ export function TabStudioClient() {
         noteDivision?: number;
         noteLength?: number;
       };
-      if (
-        !Array.isArray(draft.grid) ||
-        draft.grid.length === 0 ||
-        draft.grid.some((row) =>
-          !row ||
-          typeof row.label !== "string" ||
-          !Array.isArray(row.cells) ||
-          row.cells.some((cell) => typeof cell !== "string")
-        )
-      ) {
-        toast.error("Could not restore the local tab draft");
-        return;
+
+      if (activePartitureId) return;
+
+      if (Array.isArray(draft.fretboards) && draft.fretboards.length > 0) {
+        setFretboards(draft.fretboards);
+        if (draft.activeFretboardId) setActiveFretboardId(draft.activeFretboardId);
+        const cols = Math.max(1, ...draft.fretboards[0].grid.map((row) => row.cells.length));
+        setColumnCount(cols);
+      } else if (Array.isArray(draft.grid) && draft.grid.length > 0) {
+        const restoredInstrument = draft.instrument && INSTRUMENT_TYPES.includes(draft.instrument)
+          ? draft.instrument
+          : "Steel";
+        const tuningOptions = restoredInstrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
+        const tuning = tuningOptions.find((preset) => preset.id === draft.tuningId) ?? tuningOptions[0];
+        const restoredStrings = stringsFromTuning(tuning);
+        const cols = Math.max(1, ...draft.grid.map((row) => row.cells.length));
+        const singleFb: FretboardTrack = {
+          id: "fretboard-1",
+          name: `Fretboard 1 (${restoredInstrument})`,
+          instrument: restoredInstrument,
+          tuningId: tuning.id,
+          grid: reconcileTabGridRows(
+            draft.grid,
+            restoredStrings.map((string) => string.label),
+            cols,
+          ),
+        };
+        setFretboards([singleFb]);
+        setActiveFretboardId("fretboard-1");
+        setColumnCount(cols);
       }
 
-      const restoredInstrument = draft.instrument && INSTRUMENT_TYPES.includes(draft.instrument)
-        ? draft.instrument
-        : "Steel";
-      const tuningOptions = restoredInstrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
-      const tuning = tuningOptions.find((preset) => preset.id === draft.tuningId) ?? tuningOptions[0];
-      const restoredStrings = stringsFromTuning(tuning);
-      const cols = Math.max(1, ...draft.grid.map((row) => row.cells.length));
-      const restoredMeter = TIME_SIGNATURES.find((signature) =>
-        signature.numerator === draft.timeSignature?.numerator &&
-        signature.denominator === draft.timeSignature?.denominator
-      ) ?? { numerator: 4, denominator: 4 as const };
-      const restoredDivision = NOTE_DIVISIONS.includes(draft.noteDivision as NoteDivision)
-        ? draft.noteDivision as NoteDivision
-        : 16;
-
-      // Local recovery is silent so opening the studio does not interrupt editing.
-      skipHistoryRef.current = true;
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setInstrument(restoredInstrument);
-      setTuningId(tuning.id);
-      setGrid(reconcileTabGridRows(
-        draft.grid,
-        restoredStrings.map((string) => string.label),
-        cols,
-      ));
-      setColumnCount(cols);
       if (typeof draft.bpm === "number" && draft.bpm >= 40 && draft.bpm <= 260) setBpm(draft.bpm);
-      setTimeSignature(restoredMeter);
-      setNoteDivision(restoredDivision);
+      if (draft.timeSignature) {
+        const restoredMeter = TIME_SIGNATURES.find((signature) =>
+          signature.numerator === draft.timeSignature?.numerator &&
+          signature.denominator === draft.timeSignature?.denominator
+        );
+        if (restoredMeter) setTimeSignature(restoredMeter);
+      }
+      if (draft.noteDivision && NOTE_DIVISIONS.includes(draft.noteDivision as NoteDivision)) {
+        setNoteDivision(draft.noteDivision as NoteDivision);
+      }
       if (draft.noteLength && [50, 75, 100].includes(draft.noteLength)) setNoteLength(draft.noteLength);
     } catch {
       toast.error("Could not restore the local tab draft");
     }
-  }, [draftKey]);
+  }, [draftKey, activePartitureId]);
 
   useEffect(() => {
     historyReadyRef.current = false;
@@ -777,16 +967,18 @@ export function TabStudioClient() {
 
   const draftSnapshot = useMemo(
     () => JSON.stringify({
-      grid,
+      fretboards,
+      activeFretboardId,
+      grid: fretboards[0]?.grid,
       columnCount,
-      instrument,
-      tuningId,
+      instrument: fretboards[0]?.instrument,
+      tuningId: fretboards[0]?.tuningId,
       bpm,
       timeSignature,
       noteDivision,
       noteLength,
     }),
-    [grid, columnCount, instrument, tuningId, bpm, timeSignature, noteDivision, noteLength],
+    [fretboards, activeFretboardId, columnCount, bpm, timeSignature, noteDivision, noteLength],
   );
 
   useEffect(() => {
@@ -810,10 +1002,15 @@ export function TabStudioClient() {
   }, [draftSnapshot, draftKey]);
 
   function addBar() {
-    setGrid((current) => current.map((row) => ({
-      ...row,
-      cells: [...row.cells, ...Array.from({ length: measureSteps }, () => "-")],
-    })));
+    setFretboards((current) =>
+      current.map((fb) => ({
+        ...fb,
+        grid: fb.grid.map((row) => ({
+          ...row,
+          cells: [...row.cells, ...Array.from({ length: measureSteps }, () => "-")],
+        })),
+      }))
+    );
     setColumnCount((current) => current + measureSteps);
   }
 
@@ -822,15 +1019,25 @@ export function TabStudioClient() {
       measureSteps,
       (Math.ceil(gridStepCount / measureSteps) - 1) * measureSteps,
     );
-    setGrid((current) => current.map((row) => ({ ...row, cells: row.cells.slice(0, targetSteps) })));
+    setFretboards((current) =>
+      current.map((fb) => ({
+        ...fb,
+        grid: fb.grid.map((row) => ({ ...row, cells: row.cells.slice(0, targetSteps) })),
+      }))
+    );
     setColumnCount(targetSteps);
   }
 
   function clearGrid() {
-    setGrid((current) => current.map((row) => ({
-      ...row,
-      cells: row.cells.map(() => "-"),
-    })));
+    setFretboards((current) =>
+      current.map((fb) => ({
+        ...fb,
+        grid: fb.grid.map((row) => ({
+          ...row,
+          cells: row.cells.map(() => "-"),
+        })),
+      }))
+    );
     toast.message("Grid cleared");
   }
 
@@ -842,7 +1049,7 @@ export function TabStudioClient() {
   }
 
   function jumpPlayhead(delta: number) {
-    const total = grid[0]?.cells.length ?? columnCount;
+    const total = fretboards[0]?.grid[0]?.cells.length ?? columnCount;
     setPlayhead((current) => {
       const base = current < 0 ? 0 : current;
       return Math.max(0, Math.min(total - 1, base + delta));
@@ -855,68 +1062,104 @@ export function TabStudioClient() {
       return;
     }
     const measureStart = Math.floor(playhead / measureSteps) * measureSteps;
-    setGrid((current) => current.map((row) => {
-      const cells = [...row.cells];
-      const measure = cells.slice(measureStart, measureStart + measureSteps);
-      while (measure.length < measureSteps) measure.push("-");
-      cells.splice(measureStart + measureSteps, 0, ...measure);
-      return { ...row, cells };
-    }));
+    setFretboards((current) =>
+      current.map((fb) => {
+        const nextGrid = fb.grid.map((row) => {
+          const cells = [...row.cells];
+          const measure = cells.slice(measureStart, measureStart + measureSteps);
+          while (measure.length < measureSteps) measure.push("-");
+          cells.splice(measureStart + measureSteps, 0, ...measure);
+          return { ...row, cells };
+        });
+        return { ...fb, grid: nextGrid };
+      })
+    );
     setColumnCount((current) => current + measureSteps);
     toast.success(`Duplicated bar ${Math.floor(playhead / measureSteps) + 1}`);
   }
 
   function insertChord(chord: string) {
-    const shape = getChordShape(chord, instrument === "Bass");
+    const targetFb = activeFretboard;
+    const shape = getChordShape(chord, targetFb.instrument === "Bass");
     if (!shape) {
-      toast.error(`No ${instrument === "Bass" ? "bass" : "guitar"} shape for ${chord}`);
+      toast.error(`No ${targetFb.instrument === "Bass" ? "bass" : "guitar"} shape for ${chord}`);
       return;
     }
     const start = playhead >= 0 ? playhead : 0;
     if (playhead < 0) {
       toast.message(`No playhead — inserting ${chord} at step 1`);
     }
-    setGrid((current) => current.map((row, rowIdx) => {
-      const fret = shape[rowIdx];
-      if (fret === undefined || fret < 0) return row;
-      const cells = [...row.cells];
-      cells[start] = String(fret);
-      return { ...row, cells };
-    }));
-    toast.success(`Inserted ${chord} at step ${start + 1}`);
+    setFretboards((current) =>
+      current.map((fb) => {
+        if (fb.id !== targetFb.id) return fb;
+        const nextGrid = fb.grid.map((row, rowIdx) => {
+          const fret = shape[rowIdx];
+          if (fret === undefined || fret < 0) return row;
+          const cells = [...row.cells];
+          cells[start] = String(fret);
+          return { ...row, cells };
+        });
+        return { ...fb, grid: nextGrid };
+      })
+    );
+    toast.success(`Inserted ${chord} into ${targetFb.name} at step ${start + 1}`);
   }
 
-  function loadPartiture(partiture: MusicPartitureRecord) {
+  function loadPartiture(partiture: MusicPartitureRecord, options?: { autoLoaded?: boolean }) {
     const composition = partiture.format === FRETBOARD_COMPOSITION_FORMAT
       ? parseFretboardComposition(partiture.content)
       : null;
 
     if (partiture.format === FRETBOARD_COMPOSITION_FORMAT && !composition) {
-      toast.error(`Could not load "${partiture.title}" — its composition data is invalid`);
+      if (!options?.autoLoaded) {
+        toast.error(`Could not load "${partiture.title}" — its composition data is invalid`);
+      }
       return;
     }
 
     if (composition) {
-      const tuningOptions = composition.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
-      const tuning = tuningOptions.find((option) => option.id === composition.tuningId);
-      if (!tuning) {
-        toast.error(`Could not load "${partiture.title}" — its tuning is unavailable`);
-        return;
+      if (composition.fretboards && composition.fretboards.length > 0) {
+        const loadedFretboards = composition.fretboards.map((fb, idx) => {
+          const tuningOpts = fb.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
+          const fbTuning = tuningOpts.find((preset) => preset.id === fb.tuningId) || tuningOpts[0];
+          const targetStrings = stringsFromTuning(fbTuning);
+          return {
+            ...fb,
+            id: fb.id || `fretboard-${idx + 1}`,
+            name: fb.name || `Fretboard ${idx + 1} (${fb.instrument})`,
+            grid: reconcileTabGridRows(
+              fb.grid,
+              targetStrings.map((s) => s.label),
+              composition.columnCount,
+            ),
+          };
+        });
+        setFretboards(loadedFretboards);
+        setActiveFretboardId(loadedFretboards[0]?.id ?? "fretboard-1");
+      } else {
+        const tuningOptions = composition.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
+        const tuning = tuningOptions.find((option) => option.id === composition.tuningId) || tuningOptions[0];
+        const targetStrings = stringsFromTuning(tuning);
+        const reconciled = reconcileTabGridRows(
+          composition.grid,
+          targetStrings.map((string) => string.label),
+          composition.columnCount,
+        );
+        const singleFb: FretboardTrack = {
+          id: "fretboard-1",
+          name: `Fretboard 1 (${composition.instrument})`,
+          instrument: composition.instrument,
+          tuningId: composition.tuningId,
+          grid: reconciled,
+        };
+        setFretboards([singleFb]);
+        setActiveFretboardId("fretboard-1");
       }
 
-      const targetStrings = stringsFromTuning(tuning);
-
-      setInstrument(composition.instrument);
-      setTuningId(composition.tuningId);
       setBpm(composition.bpm);
       setTimeSignature(composition.timeSignature);
       setNoteDivision(composition.noteDivision);
       setNoteLength(composition.noteLength);
-      setGrid(reconcileTabGridRows(
-        composition.grid,
-        targetStrings.map((string) => string.label),
-        composition.columnCount,
-      ));
       setColumnCount(composition.columnCount);
     } else {
       const legacyInstrument = partiture.instrument === "bass" ? "Bass" : "Steel";
@@ -924,21 +1167,33 @@ export function TabStudioClient() {
       const legacyTuning = legacyTuningOptions[0];
       const parsed = parseAsciiTab(partiture.content, stringsFromTuning(legacyTuning));
       if (!parsed) {
-        toast.error("Could not parse this partiture as ASCII tab");
+        if (!options?.autoLoaded) {
+          toast.error("Could not parse this partiture as ASCII tab");
+        }
         return;
       }
-      setInstrument(legacyInstrument);
-      setTuningId(legacyTuning.id);
+      const singleFb: FretboardTrack = {
+        id: "fretboard-1",
+        name: `Fretboard 1 (${legacyInstrument})`,
+        instrument: legacyInstrument,
+        tuningId: legacyTuning.id,
+        grid: parsed,
+      };
+      setFretboards([singleFb]);
+      setActiveFretboardId("fretboard-1");
       setTimeSignature({ numerator: 4, denominator: 4 });
       setNoteDivision(16);
       setNoteLength(100);
-      setGrid(parsed);
       setColumnCount(parsed[0]?.cells.length || 16);
     }
 
     setActivePartitureId(partiture.id);
     setCompositionTitle(partiture.title);
-    toast.success(`Loaded "${partiture.title}"`);
+    if (options?.autoLoaded) {
+      toast.success(`Auto-loaded last saved composition: "${partiture.title}"`);
+    } else {
+      toast.success(`Loaded "${partiture.title}"`);
+    }
   }
 
   async function removePartiture(partiture: MusicPartitureRecord) {
@@ -973,16 +1228,21 @@ export function TabStudioClient() {
       toast.error("Paste ASCII tab text first");
       return;
     }
-    const parsed = parseAsciiTab(pastedAscii, strings);
+    const targetFb = activeFretboard;
+    const tuningOpts = targetFb.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
+    const fbTuning = tuningOpts.find((t) => t.id === targetFb.tuningId) || tuningOpts[0];
+    const parsed = parseAsciiTab(pastedAscii, stringsFromTuning(fbTuning));
     if (!parsed) {
       toast.error("Could not parse pasted text as ASCII tab (expected e.g. 'e |...|')");
       return;
     }
-    setGrid(parsed);
+    setFretboards((current) =>
+      current.map((fb) => (fb.id === targetFb.id ? { ...fb, grid: parsed } : fb))
+    );
     setColumnCount(parsed[0].cells.length);
     setMultiTracks([]);
     setShowPasteImport(false);
-    toast.success("Pasted ASCII tab imported");
+    toast.success(`Pasted ASCII tab imported into ${targetFb.name}`);
   }
 
   async function pasteFromClipboard() {
@@ -994,16 +1254,21 @@ export function TabStudioClient() {
         return;
       }
       setPastedAscii(text);
-      const parsed = parseAsciiTab(text, strings);
+      const targetFb = activeFretboard;
+      const tuningOpts = targetFb.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
+      const fbTuning = tuningOpts.find((t) => t.id === targetFb.tuningId) || tuningOpts[0];
+      const parsed = parseAsciiTab(text, stringsFromTuning(fbTuning));
       if (!parsed) {
         setShowPasteImport(true);
         toast.error("Clipboard text is not valid ASCII tab — review it below and import manually");
         return;
       }
-      setGrid(parsed);
+      setFretboards((current) =>
+        current.map((fb) => (fb.id === targetFb.id ? { ...fb, grid: parsed } : fb))
+      );
       setColumnCount(parsed[0].cells.length);
       setMultiTracks([]);
-      toast.success("ASCII tab pasted from clipboard");
+      toast.success(`ASCII tab pasted from clipboard into ${targetFb.name}`);
     } catch {
       setShowPasteImport(true);
       toast.message("Clipboard read blocked — paste your ASCII tab below");
@@ -1024,23 +1289,25 @@ export function TabStudioClient() {
     if (savingComposition) return;
 
     const currentPartiture = savedPartitures.find((partiture) => partiture.id === activePartitureId);
-    const partitureInstrument = instrument === "Bass" ? "bass" : "guitar";
+    const primaryFb = fretboards[0] || activeFretboard;
+    const partitureInstrument = primaryFb.instrument === "Bass" ? "bass" : "guitar";
     const slot = currentPartiture?.instrument === partitureInstrument
       ? currentPartiture.slot
       : Math.max(0, ...savedPartitures
           .filter((partiture) => partiture.instrument === partitureInstrument)
           .map((partiture) => partiture.slot)) + 1;
-    const title = compositionTitle.trim() || currentPartiture?.title || `${instrument} composition ${new Date().toLocaleDateString()}`;
+    const title = compositionTitle.trim() || currentPartiture?.title || `${primaryFb.instrument} composition ${new Date().toLocaleDateString()}`;
     const composition: FretboardComposition = {
       version: 2,
-      instrument,
-      tuningId: activeTuning.id,
+      instrument: primaryFb.instrument,
+      tuningId: primaryFb.tuningId,
       bpm,
       timeSignature,
       noteDivision,
       noteLength,
-      columnCount: grid[0]?.cells.length ?? columnCount,
-      grid,
+      columnCount: primaryFb.grid[0]?.cells.length ?? columnCount,
+      grid: primaryFb.grid,
+      fretboards,
     };
 
     setSavingComposition(true);
@@ -1071,16 +1338,26 @@ export function TabStudioClient() {
     const selected = multiTracks[trackIdx];
     if (!selected) return;
     setActiveTrackIndex(trackIdx);
-    const tuningOptions = selected.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
-    const tuning = tuningOptions.find((preset) => preset.id === selected.tuningId) ?? tuningOptions[0];
-    setInstrument(selected.instrument);
-    setTuningId(tuning.id);
-    setGrid(reconcileTabGridRows(
-      selected.grid,
-      stringsFromTuning(tuning).map((string) => string.label),
-      selected.grid[0]?.cells.length || 16,
-    ));
-    setColumnCount(selected.grid[0]?.cells.length || 16);
+    const existingFb = fretboards.find((fb) => fb.name === selected.name);
+    if (existingFb) {
+      setActiveFretboardId(existingFb.id);
+    } else {
+      const tuningOptions = selected.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
+      const tuning = tuningOptions.find((preset) => preset.id === selected.tuningId) ?? tuningOptions[0];
+      const newFb: FretboardTrack = {
+        id: `fretboard-track-${selected.index + 1}`,
+        name: selected.name,
+        instrument: selected.instrument,
+        tuningId: tuning.id,
+        grid: reconcileTabGridRows(
+          selected.grid,
+          stringsFromTuning(tuning).map((string) => string.label),
+          selected.grid[0]?.cells.length || 16,
+        ),
+      };
+      setFretboards((current) => [...current, newFb]);
+      setActiveFretboardId(newFb.id);
+    }
     toast.info(`Switched to: ${selected.name}`);
   };
 
@@ -1127,23 +1404,22 @@ export function TabStudioClient() {
           };
         });
 
+        const newFretboards: FretboardTrack[] = convertedTracks.map((t) => ({
+          id: `fretboard-${t.index + 1}`,
+          name: t.name,
+          instrument: t.instrument,
+          tuningId: t.tuningId,
+          grid: t.grid,
+        }));
+
         setMultiTracks(convertedTracks);
         setActiveTrackIndex(0);
-        const firstTrack = convertedTracks[0];
-        const firstTrackTuningOptions = firstTrack.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
-        const firstTrackTuning = firstTrackTuningOptions.find((preset) => preset.id === firstTrack.tuningId)
-          ?? firstTrackTuningOptions[0];
-        setInstrument(firstTrack.instrument);
-        setTuningId(firstTrackTuning.id);
-        setGrid(reconcileTabGridRows(
-          firstTrack.grid,
-          stringsFromTuning(firstTrackTuning).map((string) => string.label),
-          firstTrack.grid[0]?.cells.length || 64,
-        ));
+        setFretboards(newFretboards);
+        setActiveFretboardId(newFretboards[0]?.id ?? "fretboard-1");
         setColumnCount(convertedTracks[0].grid[0]?.cells.length || 64);
 
         toast.success(
-          `MIDI imported! Separated ${convertedTracks.length} instrument track${
+          `MIDI imported! Loaded ${convertedTracks.length} fretboard${
             convertedTracks.length > 1 ? "s" : ""
           } · ${parsedMidi.bpm} BPM`
         );
@@ -1155,9 +1431,14 @@ export function TabStudioClient() {
     }
 
     const text = await file.text();
-    const parsed = parseAsciiTab(text, strings);
+    const primaryFb = activeFretboard;
+    const tuningOpts = primaryFb.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
+    const fbTuning = tuningOpts.find((t) => t.id === primaryFb.tuningId) || tuningOpts[0];
+    const parsed = parseAsciiTab(text, stringsFromTuning(fbTuning));
     if (parsed) {
-      setGrid(parsed);
+      setFretboards((current) =>
+        current.map((fb) => (fb.id === primaryFb.id ? { ...fb, grid: parsed } : fb))
+      );
       setColumnCount(parsed[0].cells.length);
       setMultiTracks([]);
       toast.success("ASCII tab imported");
@@ -1429,128 +1710,28 @@ export function TabStudioClient() {
         </GlassSurface>
       )}
 
-      {/* Fretboard Grid & Sidebars */}
-      <aside className="grid gap-4">
-        <section>
-          <GlassSurface className="panel glass-shine rounded-[1.75rem] p-4">
-          <div className="flex items-center justify-between">
-            <div className="eyebrow">Tab Preview</div>
-            <button
-              onClick={() => void copyAsciiPreview()}
-              className="glass-pill px-2.5 py-1 text-[10px] font-black uppercase tracking-widest hover:border-[var(--color-mint)]"
-              type="button"
-              title="Copy ASCII tab to clipboard"
-            >
-              <ClipboardCopy className="mr-1 inline h-3 w-3" />
-              Copy
-            </button>
-          </div>
-          <pre className="mt-3 max-h-64 select-all overflow-auto rounded-[1rem] border border-white/8 bg-black/25 p-3 font-mono text-[11px] leading-5 text-white">
-            {asciiPreview}
-          </pre>
-
-          {showPasteImport ? (
-            <div className="mt-3 space-y-2 rounded-[1rem] border border-[var(--color-brass)]/30 bg-black/25 p-3">
-              <div className="text-[10px] font-black uppercase tracking-widest text-[var(--color-brass)]">
-                Paste ASCII tab to import
-              </div>
-              <textarea
-                value={pastedAscii}
-                onChange={(event) => setPastedAscii(event.target.value)}
-                rows={5}
-                placeholder={"e |---|---|...|\nB |---|---|...|"}
-                className="field font-mono text-[11px]"
-              />
-              <div className="flex gap-2">
-                <button
-                  onClick={importPastedAscii}
-                  className="glass-pill flex-1 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest"
-                  type="button"
-                >
-                  Import pasted tab
-                </button>
-                <button
-                  onClick={() => setShowPasteImport(false)}
-                  className="glass-pill px-3 py-1.5 text-[10px] font-black uppercase tracking-widest"
-                  type="button"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          ) : (
-            <button
-              onClick={() => setShowPasteImport(true)}
-              className="mt-2 w-full rounded-[1rem] border border-dashed border-white/10 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-[var(--color-sand-2)] transition hover:border-[var(--color-brass)]/50 hover:text-white"
-              type="button"
-            >
-              <ClipboardPaste className="mr-1 inline h-3 w-3" />
-              Or paste ASCII here to import
-            </button>
-          )}
-
-          <div className="my-3 border-t border-white/8" />
-
-          <div className="flex items-center justify-between">
-            <div className="eyebrow">Saved Compositions · {savedPartitures.length}</div>
-            <Music className="h-4 w-4 text-[var(--color-brass)]" />
-          </div>
-          {loadingPartitures ? (
-            <p className="mt-2 text-sm text-[var(--color-sand-2)]">Loading...</p>
-          ) : !selectedSongId ? (
-            <p className="mt-2 text-xs text-[var(--color-sand-2)]">Pick an active song above to load saved tabs.</p>
-          ) : savedPartitures.length === 0 ? (
-            <p className="mt-2 text-xs text-[var(--color-sand-2)]">No saved partitures for this song yet.</p>
-          ) : (
-            <div className="mt-2 max-h-56 space-y-1.5 overflow-auto pr-0.5">
-              {savedPartitures.map((partiture) => (
-                <div
-                  key={partiture.id}
-                  className={`song-list-item flex items-center gap-2 rounded-[1rem] px-3 py-2 ${
-                    activePartitureId === partiture.id ? "border border-[var(--color-mint)]/40 bg-[var(--color-mint)]/5" : ""
-                  }`}
-                >
-                  <button
-                    className="min-w-0 flex-1 text-left"
-                    onClick={() => loadPartiture(partiture)}
-                    type="button"
-                    title="Load into grid"
-                  >
-                    <div className="truncate text-xs font-bold">{partiture.title}</div>
-                    <div className="text-[10px] uppercase tracking-wider text-[var(--color-sand-2)]">
-                      {partiture.instrument} · slot {partiture.slot}
-                    </div>
-                  </button>
-                  <button
-                    onClick={() => void removePartiture(partiture)}
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/10 text-[var(--color-sand-2)] transition hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-400"
-                    type="button"
-                    title={`Delete "${partiture.title}"`}
-                    aria-label={`Delete "${partiture.title}"`}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-          </GlassSurface>
-        </section>
-      </aside>
-
       <div className="w-full">
         <GlassSurface className="panel glass-shine overflow-hidden rounded-[1.75rem] p-5">
           <div className="mb-4 flex items-center justify-between">
             <div>
               <div className="eyebrow">Interactive Fretboard Grid</div>
               <h3 className="text-xl font-black">
-                {barCount} bars · {timeSignature.numerator}/{timeSignature.denominator} · {gridStepCount} steps
+                {barCount} bars · {timeSignature.numerator}/{timeSignature.denominator} · {gridStepCount} steps · {fretboards.length} fretboard{fretboards.length > 1 ? "s" : ""}
               </h3>
               <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-sand-2)]">
-                Add notes on a 1/{noteDivision} grid · {noteLength}% note gate · {strings.length} strings · 3h5 hammer-on · 5p3 pull-off · 7s9 slide · 5b7 bend · ~ vibrato · x dead note
+                Add notes on a 1/{noteDivision} grid · {noteLength}% note gate · 3h5 hammer-on · 5p3 pull-off · 7s9 slide · 5b7 bend · ~ vibrato · x dead note
               </p>
             </div>
             <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={addFretboard}
+                className="glass-pill flex items-center gap-1 border-[var(--color-mint)]/40 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-[var(--color-mint)] transition hover:bg-[var(--color-mint)]/10"
+                title="Add another fretboard to the composition"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add Fretboard
+              </button>
               {playheadPosition ? (
                 <span className="glass-pill px-2.5 py-1 font-mono text-[10px] font-bold tabular-nums text-[var(--color-mint)]">
                   Bar {playheadPosition.bar} · Beat {playheadPosition.beat}
@@ -1612,7 +1793,7 @@ export function TabStudioClient() {
               className="glass-pill px-3 py-2 text-[10px] font-black uppercase tracking-widest disabled:cursor-not-allowed disabled:opacity-50"
               type="button"
               disabled={!selectedSongId || savingComposition}
-              title={selectedSongId ? "Save this instrument composition to the active song" : "Select a song to save this composition"}
+              title={selectedSongId ? "Save this composition to the active song" : "Select a song to save this composition"}
             >
               <Save className="mr-1 inline h-3.5 w-3.5 text-[var(--color-brass)]" />
               {savingComposition ? "Saving..." : activePartitureId ? "Save Progress" : "Save Composition"}
@@ -1633,7 +1814,7 @@ export function TabStudioClient() {
             </div>
 
             <div className="mb-2 flex min-w-max pl-16">
-              {grid[0]?.cells.map((_, columnIdx) => {
+              {fretboards[0]?.grid[0]?.cells.map((_, columnIdx) => {
                 const stepInBar = columnIdx % measureSteps;
                 const beatInBar = Math.floor(stepInBar / beatSteps);
                 const subdivision = stepInBar % beatSteps;
@@ -1665,98 +1846,316 @@ export function TabStudioClient() {
               })}
             </div>
 
-            <div className="relative min-w-max">
-              {/* String Labels column (tuning note + pitch) */}
-              <div className="absolute inset-y-0 left-0 z-20 flex w-16 flex-col justify-between rounded-l-lg border-r border-white/10 bg-zinc-900/80 py-[2px] backdrop-blur-md">
-                {strings.map((stringRef, stringIdx) => (
-                  <span
-                    key={`${stringRef.label}-${stringRef.note}-${stringIdx}`}
-                    title={`${stringRef.label} string · ${stringRef.note} · ${stringRef.base.toFixed(1)} Hz`}
-                    className="flex h-9 items-center justify-center gap-1 text-xs font-black text-[var(--color-sand-1)]"
-                  >
-                    {stringRef.label}
-                    <span className="rounded bg-white/10 px-1 py-px font-mono text-[9px] font-bold text-[var(--color-brass)]">
-                      {stringRef.note}
-                    </span>
-                  </span>
-                ))}
-              </div>
+            {/* Fretboard Staves */}
+            <div className="space-y-4">
+              {fretboards.map((fb) => {
+                const fbTuningOptions = fb.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
+                const fbTuning = fbTuningOptions.find((t) => t.id === fb.tuningId) || fbTuningOptions[0];
+                const fbStrings = stringsFromTuning(fbTuning);
+                const isActive = fb.id === activeFretboardId;
 
-              {/* String horizontal wire lines */}
-              {strings.slice(0, -1).map((stringRef, idx) => (
-                <div
-                  key={`${stringRef.label}-${idx}`}
-                  className="notation-string-line"
-                  style={{ top: `${(idx + 1) * 36 - 18}px` }}
-                />
-              ))}
-
-              {/* Grid cell inputs */}
-              <div className="flex min-w-max pl-16">
-                {grid[0]?.cells.map((_, columnIdx) => (
+                return (
                   <div
-                    key={columnIdx}
-                    className={`relative transition-colors ${
-                      playhead === columnIdx ? "bg-[var(--color-mint)]/15" : "hover:bg-white/5"
+                    key={fb.id}
+                    className={`rounded-[1.25rem] border p-3 transition ${
+                      isActive
+                        ? "border-[var(--color-mint)]/40 bg-white/[0.02]"
+                        : "border-white/8 bg-black/10"
                     }`}
-                    style={{ width: `${stepWidth}px` }}
                   >
-                    {columnIdx > 0 && columnIdx % measureSteps === 0 ? (
-                      <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-px bg-[var(--color-brass)]/60" />
-                    ) : columnIdx > 0 && columnIdx % beatSteps === 0 ? (
-                      <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-px bg-white/20" />
-                    ) : null}
-                    {grid.map((row, rowIdx) => (
-                      <div key={`${row.label}-${rowIdx}`} className="flex h-9 items-center justify-center">
-                        <input
-                          className={`h-8 rounded-md border text-center text-[11px] font-black outline-none transition focus:ring-2 focus:ring-[var(--color-mint)]/60 ${
-                            row.cells[columnIdx] === "-"
-                              ? "border-white/10 bg-white/[0.03] text-[var(--color-sand-1)] placeholder:text-zinc-600 focus:border-[var(--color-mint)]/50 focus:bg-zinc-800"
-                              : "border-[var(--color-mint)]/50 bg-[var(--color-mint)]/10 text-white"
+                    {/* Fretboard track header */}
+                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 px-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setActiveFretboardId(fb.id)}
+                          className={`glass-pill flex items-center gap-1.5 px-2.5 py-1 text-xs font-black transition ${
+                            isActive
+                              ? "border-[var(--color-mint)] bg-[var(--color-mint)]/20 text-[var(--color-mint)] shadow-sm shadow-emerald-500/20"
+                              : "text-[var(--color-sand-2)] hover:text-white"
                           }`}
-                          style={{ width: `${stepWidth - 4}px` }}
-                          value={row.cells[columnIdx] === "-" ? "" : row.cells[columnIdx]}
-                          onChange={(event) => {
-                            const next = event.target.value.replace(/[^0-9hpsb~x/\\-]/g, "") || "-";
-                            setGrid((current) =>
-                              current.map((gridRow, gridRowIdx) =>
-                                gridRowIdx === rowIdx
-                                  ? {
-                                      ...gridRow,
-                                      cells: gridRow.cells.map((cell, cellIdx) =>
-                                        cellIdx === columnIdx ? next : cell
-                                      ),
-                                    }
-                                  : gridRow
-                              )
-                            );
-                          }}
-                          placeholder="-"
-                          aria-label={`${row.label} string, bar ${Math.floor(columnIdx / measureSteps) + 1}, beat ${Math.floor((columnIdx % measureSteps) / beatSteps) + 1}, subdivision ${(columnIdx % beatSteps) + 1}`}
-                        />
+                        >
+                          <Music className="h-3 w-3" />
+                          <span>{fb.name}</span>
+                          {isActive && (
+                            <span className="rounded bg-[var(--color-mint)] px-1 py-0.5 text-[8px] font-black text-black">
+                              ACTIVE
+                            </span>
+                          )}
+                        </button>
+                        <select
+                          value={fb.instrument}
+                          onChange={(e) => changeFretboardInstrument(fb.id, e.target.value as InstrumentType)}
+                          className="field py-1 text-xs font-bold"
+                          aria-label={`Instrument for ${fb.name}`}
+                        >
+                          <option value="Steel">Steel Guitar</option>
+                          <option value="Nylon">Nylon Guitar</option>
+                          <option value="Overdrive">Overdrive Electric</option>
+                          <option value="Bass">Electric Bass</option>
+                        </select>
+                        <select
+                          value={fb.tuningId}
+                          onChange={(e) => changeFretboardTuning(fb.id, e.target.value)}
+                          className="field py-1 text-xs font-bold"
+                          aria-label={`Tuning for ${fb.name}`}
+                        >
+                          {fbTuningOptions.map((preset) => (
+                            <option key={preset.id} value={preset.id}>
+                              {preset.name}
+                            </option>
+                          ))}
+                        </select>
                       </div>
-                    ))}
-                  </div>
-                ))}
-              </div>
 
-              {/* Animated Playhead Line */}
-              <AnimatePresence>
-                {playhead >= 0 ? (
-                  <motion.div
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    className="pointer-events-none absolute bottom-0 top-6 z-30 w-[2px] bg-[var(--color-mint)] shadow-[0_0_14px_var(--color-mint)]"
-                    style={{ left: `${64 + playhead * stepWidth}px` }}
-                  />
-                ) : null}
-              </AnimatePresence>
+                      <div className="flex items-center gap-2">
+                        {fretboards.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removeFretboard(fb.id)}
+                            className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 text-[var(--color-sand-2)] transition hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-400"
+                            title={`Remove ${fb.name}`}
+                            aria-label={`Remove ${fb.name}`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="relative min-w-max">
+                      {/* String Labels column (tuning note + pitch) */}
+                      <div className="absolute inset-y-0 left-0 z-20 flex w-16 flex-col justify-between rounded-l-lg border-r border-white/10 bg-zinc-900/80 py-[2px] backdrop-blur-md">
+                        {fbStrings.map((stringRef, stringIdx) => (
+                          <span
+                            key={`${stringRef.label}-${stringRef.note}-${stringIdx}`}
+                            title={`${stringRef.label} string · ${stringRef.note} · ${stringRef.base.toFixed(1)} Hz`}
+                            className="flex h-9 items-center justify-center gap-1 text-xs font-black text-[var(--color-sand-1)]"
+                          >
+                            {stringRef.label}
+                            <span className="rounded bg-white/10 px-1 py-px font-mono text-[9px] font-bold text-[var(--color-brass)]">
+                              {stringRef.note}
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+
+                      {/* String horizontal wire lines */}
+                      {fbStrings.slice(0, -1).map((stringRef, idx) => (
+                        <div
+                          key={`${stringRef.label}-${idx}`}
+                          className="notation-string-line"
+                          style={{ top: `${(idx + 1) * 36 - 18}px` }}
+                        />
+                      ))}
+
+                      {/* Grid cell inputs */}
+                      <div className="flex min-w-max pl-16">
+                        {fb.grid[0]?.cells.map((_, columnIdx) => (
+                          <div
+                            key={columnIdx}
+                            className={`relative transition-colors ${
+                              playhead === columnIdx ? "bg-[var(--color-mint)]/15" : "hover:bg-white/5"
+                            }`}
+                            style={{ width: `${stepWidth}px` }}
+                          >
+                            {columnIdx > 0 && columnIdx % measureSteps === 0 ? (
+                              <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-px bg-[var(--color-brass)]/60" />
+                            ) : columnIdx > 0 && columnIdx % beatSteps === 0 ? (
+                              <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-px bg-white/20" />
+                            ) : null}
+                            {fb.grid.map((row, rowIdx) => (
+                              <div key={`${row.label}-${rowIdx}`} className="flex h-9 items-center justify-center">
+                                <input
+                                  className={`h-8 rounded-md border text-center text-[11px] font-black outline-none transition focus:ring-2 focus:ring-[var(--color-mint)]/60 ${
+                                    row.cells[columnIdx] === "-"
+                                      ? "border-white/10 bg-white/[0.03] text-[var(--color-sand-1)] placeholder:text-zinc-600 focus:border-[var(--color-mint)]/50 focus:bg-zinc-800"
+                                      : "border-[var(--color-mint)]/50 bg-[var(--color-mint)]/10 text-white"
+                                  }`}
+                                  style={{ width: `${stepWidth - 4}px` }}
+                                  value={row.cells[columnIdx] === "-" ? "" : row.cells[columnIdx]}
+                                  onFocus={() => setActiveFretboardId(fb.id)}
+                                  onChange={(event) => {
+                                    const next = event.target.value.replace(/[^0-9hpsb~x/\\-]/g, "") || "-";
+                                    updateFretboardCell(fb.id, rowIdx, columnIdx, next);
+                                  }}
+                                  placeholder="-"
+                                  aria-label={`${fb.name}, ${row.label} string, bar ${Math.floor(columnIdx / measureSteps) + 1}, beat ${Math.floor((columnIdx % measureSteps) / beatSteps) + 1}, subdivision ${(columnIdx % beatSteps) + 1}`}
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Animated Playhead Line */}
+                      <AnimatePresence>
+                        {playhead >= 0 ? (
+                          <motion.div
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                            className="pointer-events-none absolute bottom-0 top-0 z-30 w-[2px] bg-[var(--color-mint)] shadow-[0_0_14px_var(--color-mint)]"
+                            style={{ left: `${64 + playhead * stepWidth}px` }}
+                          />
+                        ) : null}
+                      </AnimatePresence>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Add Another Fretboard Button */}
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={addFretboard}
+                className="glass-pill flex w-full items-center justify-center gap-2 border-dashed border-[var(--color-mint)]/40 py-2.5 text-xs font-black uppercase tracking-wider text-[var(--color-mint)] transition hover:bg-[var(--color-mint)]/10"
+              >
+                <Plus className="h-4 w-4" />
+                Add Another Fretboard
+              </button>
             </div>
           </div>
         </GlassSurface>
-
       </div>
+
+      {/* Final Section: Tab Preview & Saved Compositions */}
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        {/* Tab Preview (2 cols on lg) */}
+        <div className="lg:col-span-2">
+          <GlassSurface className="panel glass-shine flex h-full flex-col justify-between rounded-[1.75rem] p-5">
+            <div>
+              <div className="mb-3 flex items-center justify-between">
+                <div>
+                  <div className="eyebrow">Tab Preview</div>
+                  <h4 className="text-base font-black">ASCII Tab Output</h4>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => void copyAsciiPreview()}
+                    className="glass-pill px-3 py-1.5 text-[10px] font-black uppercase tracking-widest hover:border-[var(--color-mint)]"
+                    type="button"
+                    title="Copy ASCII tab to clipboard"
+                  >
+                    <ClipboardCopy className="mr-1 inline h-3 w-3" />
+                    Copy
+                  </button>
+                  <button
+                    onClick={exportAsciiTab}
+                    className="glass-pill px-3 py-1.5 text-[10px] font-black uppercase tracking-widest hover:border-[var(--color-brass)]"
+                    type="button"
+                    title="Export ASCII tab to file"
+                  >
+                    <Download className="mr-1 inline h-3 w-3" />
+                    Export
+                  </button>
+                </div>
+              </div>
+              <pre className="max-h-72 select-all overflow-auto rounded-[1rem] border border-white/8 bg-black/25 p-3 font-mono text-[11px] leading-5 text-white">
+                {asciiPreview}
+              </pre>
+            </div>
+
+            {/* Paste import */}
+            <div className="mt-4">
+              {showPasteImport ? (
+                <div className="space-y-2 rounded-[1rem] border border-[var(--color-brass)]/30 bg-black/25 p-3">
+                  <div className="text-[10px] font-black uppercase tracking-widest text-[var(--color-brass)]">
+                    Paste ASCII tab to import
+                  </div>
+                  <textarea
+                    value={pastedAscii}
+                    onChange={(event) => setPastedAscii(event.target.value)}
+                    rows={5}
+                    placeholder={"e |---|---|...|\nB |---|---|...|"}
+                    className="field font-mono text-[11px]"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      onClick={importPastedAscii}
+                      className="glass-pill flex-1 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest"
+                      type="button"
+                    >
+                      Import pasted tab
+                    </button>
+                    <button
+                      onClick={() => setShowPasteImport(false)}
+                      className="glass-pill px-3 py-1.5 text-[10px] font-black uppercase tracking-widest"
+                      type="button"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  onClick={() => setShowPasteImport(true)}
+                  className="w-full rounded-[1rem] border border-dashed border-white/10 px-3 py-2 text-[10px] font-black uppercase tracking-widest text-[var(--color-sand-2)] transition hover:border-[var(--color-brass)]/50 hover:text-white"
+                  type="button"
+                >
+                  <ClipboardPaste className="mr-1 inline h-3 w-3" />
+                  Or paste ASCII here to import
+                </button>
+              )}
+            </div>
+          </GlassSurface>
+        </div>
+
+        {/* Saved Compositions (1 col on lg) */}
+        <div>
+          <GlassSurface className="panel glass-shine flex h-full flex-col rounded-[1.75rem] p-5">
+            <div className="mb-3 flex items-center justify-between">
+              <div>
+                <div className="eyebrow">Saved Compositions · {savedPartitures.length}</div>
+                <h4 className="text-base font-black">Partitures</h4>
+              </div>
+              <Music className="h-4 w-4 text-[var(--color-brass)]" />
+            </div>
+
+            {loadingPartitures ? (
+              <p className="mt-2 text-sm text-[var(--color-sand-2)]">Loading...</p>
+            ) : !selectedSongId ? (
+              <p className="mt-2 text-xs text-[var(--color-sand-2)]">Pick an active song above to load saved tabs.</p>
+            ) : savedPartitures.length === 0 ? (
+              <p className="mt-2 text-xs text-[var(--color-sand-2)]">No saved partitures for this song yet.</p>
+            ) : (
+              <div className="max-h-80 flex-1 space-y-2 overflow-auto pr-0.5">
+                {savedPartitures.map((partiture) => (
+                  <div
+                    key={partiture.id}
+                    className={`song-list-item flex items-center gap-2 rounded-[1rem] px-3 py-2 ${
+                      activePartitureId === partiture.id ? "border border-[var(--color-mint)]/40 bg-[var(--color-mint)]/5" : ""
+                    }`}
+                  >
+                    <button
+                      className="min-w-0 flex-1 text-left"
+                      onClick={() => loadPartiture(partiture)}
+                      type="button"
+                      title="Load into grid"
+                    >
+                      <div className="truncate text-xs font-bold">{partiture.title}</div>
+                      <div className="text-[10px] uppercase tracking-wider text-[var(--color-sand-2)]">
+                        {partiture.instrument} · slot {partiture.slot}
+                      </div>
+                    </button>
+                    <button
+                      onClick={() => void removePartiture(partiture)}
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/10 text-[var(--color-sand-2)] transition hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-400"
+                      type="button"
+                      title={`Delete "${partiture.title}"`}
+                      aria-label={`Delete "${partiture.title}"`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </GlassSurface>
+        </div>
+      </section>
     </div>
   );
 }

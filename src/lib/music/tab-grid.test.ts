@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  gridToAscii,
+  multiFretboardToAscii,
   NOTE_DIVISIONS,
   reconcileTabGridRows,
   secondsPerStep,
   stepsPerBar,
   stepsPerBeat,
+  type TabFretboardTrack,
 } from "@/lib/music/tab-grid";
 
 describe("reconcileTabGridRows", () => {
@@ -62,5 +65,73 @@ describe("reconcileTabGridRows", () => {
     expect(secondsPerStep(120, 16)).toBeCloseTo(0.125);
     expect(secondsPerStep(60, 32)).toBeCloseTo(0.125);
     expect(NOTE_DIVISIONS).toEqual([8, 16, 32]);
+  });
+});
+
+describe("multiFretboardToAscii", () => {
+  it("formats a single fretboard cleanly into ASCII tab", () => {
+    const fretboard: TabFretboardTrack = {
+      id: "fb-1",
+      name: "Lead Guitar",
+      instrument: "Steel",
+      tuningId: "guitar-standard",
+      tuningName: "Standard (E A D G B E)",
+      grid: [
+        { label: "e", cells: ["-", "3", "-", "-"] },
+        { label: "B", cells: ["-", "-", "0", "-"] },
+      ],
+    };
+
+    const ascii = multiFretboardToAscii(
+      [fretboard],
+      120,
+      { numerator: 2, denominator: 4 },
+      8,
+      100,
+    );
+
+    expect(ascii).toContain("Tab Studio Export · Lead Guitar (Steel)");
+    expect(ascii).toContain("Tuning: Standard (E A D G B E)");
+    expect(ascii).toContain("e  |--3----|");
+    expect(ascii).toContain("B  |----0--|");
+  });
+
+  it("formats multiple fretboards into ASCII tab separated by headers", () => {
+    const fretboard1: TabFretboardTrack = {
+      id: "fb-1",
+      name: "Guitar 1",
+      instrument: "Steel",
+      tuningId: "guitar-standard",
+      tuningName: "Standard (E A D G B E)",
+      grid: [
+        { label: "e", cells: ["1", "-"] },
+        { label: "B", cells: ["-", "2"] },
+      ],
+    };
+
+    const fretboard2: TabFretboardTrack = {
+      id: "fb-2",
+      name: "Bass 1",
+      instrument: "Bass",
+      tuningId: "bass-standard",
+      tuningName: "Standard Bass (E A D G)",
+      grid: [
+        { label: "G", cells: ["3", "-"] },
+        { label: "D", cells: ["-", "4"] },
+      ],
+    };
+
+    const ascii = multiFretboardToAscii(
+      [fretboard1, fretboard2],
+      120,
+      { numerator: 1, denominator: 4 },
+      8,
+      100,
+    );
+
+    expect(ascii).toContain("Tab Studio Export · Guitar 1 (Steel)");
+    expect(ascii).toContain("e  |1--|");
+    expect(ascii).toContain("Tab Studio Export · Bass 1 (Bass)");
+    expect(ascii).toContain("G  |3--|");
   });
 });

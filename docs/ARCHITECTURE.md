@@ -145,8 +145,12 @@ Pro $9.99 mo / Lifetime $149), `membership_subscriptions`
   band/project badge in its band color; the navbar brand uses the PWA app icon.
 - **DAW**: MIDI import → layers (gain/pan/mute/solo) → tempo-ratio playback →
   note edit/quantize → JSON manifest export.
-- **Tabs**: fretboard grid ⇄ ASCII (`gridToAscii`/`parseAsciiTab`) ⇄ song
-  partitures; step playback with loop/playhead.
+- **Tabs**: fretboard grid ⇄ ASCII (`gridToAscii`/`multiFretboardToAscii`/`parseAsciiTab`) ⇄ song
+  partitures; step playback with loop/playhead. Studio Workspace notation
+  supports multi-fretboard tracks (independent instruments and tunings,
+  simultaneous playback across staves), dynamic multi-fretboard ASCII preview
+  placed in the final section, and automatic loading of the most recent saved
+  composition partiture on song selection.
 - **Composition UX** (2026-11-21): catalog filter bar shows the number of
   active filters and matching results ("N of M songs") with a one-click
   clear-all; Notation/Partitures adds a persisted zoom control (60–250 %), a

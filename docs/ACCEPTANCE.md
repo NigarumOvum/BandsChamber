@@ -96,12 +96,19 @@
   Analytics is enabled and `<Analytics />` mounts; production requests appear
   in Vercel Traces at 10 % sampling with `bandschamber-studio` spans.
   (FR-091, NFR-009)
+- **Studio Workspace multi-fretboard & auto-load** (2026-11-28): In Studio
+  Workspace notation / Tab Studio, users can add multiple fretboards with
+  distinct instruments/tunings; playback plays across all fretboard tracks
+  simultaneously; ASCII preview renders all fretboard tracks dynamically;
+  Tab Preview is positioned at the final section of the page; selecting a song
+  automatically loads its most recent saved fretboard composition partiture.
+  (FR-092)
 
 ## MVP definition (agreed)
 
 **MVP = all currently implemented features, monetization free-first.**
 
-MVP is done when every FR-001–FR-090 passes with:
+MVP is done when every FR-001–FR-092 passes with:
 
 1. PayPal **sandbox or unconfigured** (paid buttons degrade gracefully to
    "not configured"); live payments are Phase 2.

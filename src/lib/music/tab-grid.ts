@@ -11,6 +11,17 @@ export type TimeSignature = {
 export const NOTE_DIVISIONS = [8, 16, 32] as const;
 export type NoteDivision = (typeof NOTE_DIVISIONS)[number];
 
+export type TabInstrumentType = "Steel" | "Nylon" | "Bass" | "Overdrive";
+
+export type TabFretboardTrack = {
+  id: string;
+  name: string;
+  instrument: TabInstrumentType;
+  tuningId: string;
+  tuningName: string;
+  grid: TabGridRow[];
+};
+
 export function stepsPerBar(timeSignature: TimeSignature, noteDivision: NoteDivision): number {
   return (timeSignature.numerator * noteDivision) / timeSignature.denominator;
 }
@@ -36,4 +47,79 @@ export function reconcileTabGridRows(
     while (cells.length < columns) cells.push("-");
     return { label, cells };
   });
+}
+
+export function gridToAscii(
+  grid: readonly TabGridRow[],
+  instrument: string,
+  bpm: number,
+  tuningName: string,
+  timeSignature: TimeSignature,
+  noteDivision: NoteDivision,
+  noteLength: number,
+  fretboardName?: string,
+): string {
+  const barSteps = stepsPerBar(timeSignature, noteDivision);
+  const lines = grid.map((row) => {
+    const chunks: string[] = [];
+    for (let i = 0; i < row.cells.length; i += barSteps) {
+      chunks.push(
+        row.cells.slice(i, i + barSteps).map((cell) => (cell === "-" || cell === "" ? "-" : cell)).join("-"),
+      );
+    }
+    return `${row.label.padEnd(2, " ")} |${chunks.join("|")}|`;
+  });
+
+  const headerTitle = fretboardName
+    ? `Tab Studio Export · ${fretboardName} (${instrument})`
+    : `Tab Studio Export (${instrument})`;
+
+  return [
+    headerTitle,
+    `Tuning: ${tuningName}`,
+    `Tempo: ${bpm} BPM`,
+    `Time signature: ${timeSignature.numerator}/${timeSignature.denominator}`,
+    `Grid: 1/${noteDivision} notes · Note length: ${noteLength}%`,
+    "",
+    ...lines,
+    "",
+  ].join("\n");
+}
+
+export function multiFretboardToAscii(
+  fretboards: readonly TabFretboardTrack[],
+  bpm: number,
+  timeSignature: TimeSignature,
+  noteDivision: NoteDivision,
+  noteLength: number,
+): string {
+  if (fretboards.length === 0) return "";
+  if (fretboards.length === 1) {
+    const fb = fretboards[0];
+    return gridToAscii(
+      fb.grid,
+      fb.instrument,
+      bpm,
+      fb.tuningName,
+      timeSignature,
+      noteDivision,
+      noteLength,
+      fb.name,
+    );
+  }
+
+  return fretboards
+    .map((fb) =>
+      gridToAscii(
+        fb.grid,
+        fb.instrument,
+        bpm,
+        fb.tuningName,
+        timeSignature,
+        noteDivision,
+        noteLength,
+        fb.name,
+      ),
+    )
+    .join("\n");
 }

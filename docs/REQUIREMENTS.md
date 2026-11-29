@@ -298,6 +298,17 @@
   state and do not replay it, and `prefers-reduced-motion: reduce` disables
   the animation.
 
+### Studio Workspace & Multi-Fretboard Tab Studio (2026-11-28)
+- FR-092 Studio Workspace Interactive Fretboard Grid & Tab Studio multi-fretboard
+  support: Users can add multiple fretboards to the Interactive Fretboard Grid,
+  each with independent instrument and tuning settings, and remove fretboards.
+  Playback schedules note plucks across all fretboard tracks simultaneously.
+  The ASCII Tab Preview dynamically formats and stacks all fretboards. In the
+  Studio Workspace layout, the Tab Preview section is positioned in the final
+  section below the Interactive Fretboard Grid. Selecting a song automatically
+  loads the last saved fretboard composition partiture into the fretboard grid
+  and surfaces a notification banner.
+
 ## Non-functional requirements
 
 - NFR-001 **Performance**: lazy tab loads (`dynamic(ssr:false)`); PWA
