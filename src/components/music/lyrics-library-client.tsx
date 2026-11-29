@@ -15,6 +15,8 @@ import {
   Book,
   CopyPlus,
   Eraser,
+  Hash,
+  Music2,
   Save,
   Trash2,
 } from "lucide-react";
@@ -24,6 +26,7 @@ import { useProductionSong } from "@/components/music/production-song-context";
 import { readStoredRaw, removeStored, useCurrentUserId, userKey, writeStored } from "@/lib/persist";
 import { StudioSidebar } from "@/components/music/studio-sidebar";
 import { GlassSurface } from "@/components/ui/glass-surface";
+import { countLineSyllables, transposeLyricsChords } from "@/lib/music/lyrics-helpers";
 import {
   createSong,
   deleteSong,
@@ -56,6 +59,7 @@ export function LyricsLibraryClient({ showLibrary = true }: { showLibrary?: bool
   const [genre, setGenre] = useState("");
   const [language, setLanguage] = useState("");
   const [dirty, setDirty] = useState(false);
+  const [showSyllableGuide, setShowSyllableGuide] = useState(false);
   const savedSnapshotRef = useRef("");
   const userId = useCurrentUserId();
   const [lyricsDraftAvailable, setLyricsDraftAvailable] = useState(false);
@@ -376,6 +380,14 @@ export function LyricsLibraryClient({ showLibrary = true }: { showLibrary?: bool
     );
   }
 
+  function handleTranspose(semitones: number) {
+    if (!selectedSong?.song.lyrics_text) return;
+    const transposed = transposeLyricsChords(selectedSong.song.lyrics_text, semitones);
+    updateLyricsField("lyrics_text", transposed);
+    setDirty(true);
+    toast.success(semitones > 0 ? `Transposed chords +${semitones} st` : `Transposed chords ${semitones} st`);
+  }
+
   return (
     <div className={showLibrary ? "grid gap-6 xl:grid-cols-[300px_minmax(0,1fr)]" : "min-w-0"}>
       {showLibrary && (
@@ -482,25 +494,78 @@ export function LyricsLibraryClient({ showLibrary = true }: { showLibrary?: bool
                 </div>
               </div>
 
-              <div className="mt-2 flex flex-wrap gap-2">
+              <div className="mt-2 flex flex-wrap items-center gap-2">
                 <span className="glass-pill px-3 py-1 text-[10px] font-bold uppercase tracking-widest">{stats.lines} lines</span>
                 <span className="glass-pill px-3 py-1 text-[10px] font-bold uppercase tracking-widest">{stats.words} words</span>
                 <span className="glass-pill px-3 py-1 text-[10px] font-bold uppercase tracking-widest">{stats.syllables} syllables</span>
                 <span className="glass-pill px-3 py-1 text-[10px] font-bold uppercase tracking-widest">
                   ~{Math.floor(stats.estSeconds / 60)}:{String(stats.estSeconds % 60).padStart(2, "0")} est. duration
                 </span>
+                <button
+                  type="button"
+                  onClick={() => setShowSyllableGuide((prev) => !prev)}
+                  className={`glass-pill flex items-center gap-1 px-3 py-1 text-[10px] font-black uppercase tracking-widest transition ${
+                    showSyllableGuide ? "border-[var(--color-mint)] bg-[var(--color-mint)]/20 text-[var(--color-mint)]" : "text-[var(--color-sand-2)]"
+                  }`}
+                >
+                  <Hash className="h-3 w-3" />
+                  {showSyllableGuide ? "Syllables Guide ON" : "Syllables Guide"}
+                </button>
+                <div className="flex items-center gap-1 rounded-full border border-white/10 bg-black/20 px-2 py-0.5 text-[10px] font-bold">
+                  <Music2 className="h-3 w-3 text-[var(--color-brass)]" />
+                  <span className="text-[var(--color-sand-2)] uppercase tracking-wider text-[9px] mr-1">Transpose Chords:</span>
+                  <button
+                    type="button"
+                    onClick={() => handleTranspose(-1)}
+                    className="px-1.5 py-0.5 rounded hover:bg-white/10 text-[var(--color-sand-1)] hover:text-white"
+                    title="Transpose chords down 1 semitone (-1 st)"
+                  >
+                    -1 st
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleTranspose(1)}
+                    className="px-1.5 py-0.5 rounded hover:bg-white/10 text-[var(--color-sand-1)] hover:text-white"
+                    title="Transpose chords up 1 semitone (+1 st)"
+                  >
+                    +1 st
+                  </button>
+                </div>
               </div>
 
               <div className="grid gap-4 lg:grid-cols-2">
-                <label className="field-group relative">
-                  <span className="field-label">Lyrics</span>
-                  <textarea
-                    className="field min-h-72"
-                    value={selectedSong.song.lyrics_text ?? ""}
-                    onChange={(e) => updateLyricsField("lyrics_text", e.target.value)}
-                    placeholder="Verse, chorus, bridge..."
-                  />
-                </label>
+                <div className="space-y-2">
+                  <label className="field-group relative block">
+                    <span className="field-label">Lyrics</span>
+                    <textarea
+                      className="field min-h-72"
+                      value={selectedSong.song.lyrics_text ?? ""}
+                      onChange={(e) => updateLyricsField("lyrics_text", e.target.value)}
+                      placeholder="Verse, chorus, bridge... Format chords with brackets, e.g. [C] or [Am7]"
+                    />
+                  </label>
+
+                  {/* Syllables Guide Drawer / Inspector */}
+                  {showSyllableGuide && (
+                    <div className="rounded-xl border border-white/10 bg-black/30 p-3 max-h-52 overflow-y-auto space-y-1.5">
+                      <div className="text-[10px] font-black uppercase tracking-wider text-[var(--color-mint)] mb-1">
+                        Line-by-Line Syllable Breakdown
+                      </div>
+                      {(selectedSong.song.lyrics_text ?? "").split("\n").map((line, idx) => {
+                        const count = countLineSyllables(line);
+                        if (!line.trim()) return <div key={idx} className="h-2" />;
+                        return (
+                          <div key={idx} className="flex items-center gap-2 text-xs font-mono">
+                            <span className="w-6 shrink-0 rounded bg-white/10 px-1 py-0.5 text-center text-[10px] font-bold text-[var(--color-brass)]">
+                              {count}
+                            </span>
+                            <span className="truncate text-[var(--color-sand-1)]">{line}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
                 <label className="field-group relative">
                   <span className="field-label">Structure</span>
                   <textarea

@@ -150,14 +150,13 @@ Pro $9.99 mo / Lifetime $149), `membership_subscriptions`
   supports multi-fretboard tracks (independent instruments and tunings,
   simultaneous playback across staves), dynamic multi-fretboard ASCII preview
   placed in the final section, and automatic loading of the most recent saved
-  composition partiture on song selection.
-- **Composition UX** (2026-11-21): catalog filter bar shows the number of
-  active filters and matching results ("N of M songs") with a one-click
-  clear-all; Notation/Partitures adds a persisted zoom control (60–250 %), a
-  `Bar X · Beat Y · subdivision` playhead readout, and auto-follow scrolling;
-  the Interactive Fretboard adds hover-play auditioning, root vs. in-scale vs.
-  pressed emphasis, fret inlays, a last-played note/Hz readout, and
-  horizontal scrolling on narrow screens.
+  composition partiture on song selection. Track mixing includes Mute, Solo,
+  Volume sliders, duplicate, ±12 st octave transpose, and Standard MIDI (.mid) export.
+- **Composition UX & Theory Bridge** (2026-11-28): Chord progressions can be sent
+  directly to the Tab Studio grid; the Interactive Fretboard includes a Chord Finder
+  with reverse chord recognition and strumming; the Lyrics Library features line-by-line
+  syllable breakdown and chord transposition; the Global Search dialog functions as a
+  Command Palette (`⌘K`) with tool navigation and keyboard shortcuts help (`?`).
 - **Auth dashboard** (optional): create a project at
   `https://dash.better-auth.com`, copy its API key into
   `BETTER_AUTH_API_KEY`, and redeploy. The hosted dashboard reads users,

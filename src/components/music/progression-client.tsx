@@ -7,7 +7,8 @@ import { toast } from "sonner";
 
 import { CollapsibleCard } from "@/components/collapsible-card";
 import { useI18n } from "@/components/language-provider";
-import { useCurrentUserId, usePersistentState } from "@/lib/persist";
+import { useCurrentUserId, usePersistentState, userKey, writeStored } from "@/lib/persist";
+import { progressionToTabGrid } from "@/lib/music/progression-to-tab";
 import { useAudio } from "@/components/music/audio-provider";
 import { playKeyboardNote, preloadVoice, KEYBOARD_VOICES, type KeyboardVoice } from "@/lib/music/keyboard-synth";
 import { CHROMATIC, noteFrequency } from "@/lib/music/notes";
@@ -224,6 +225,42 @@ export function ProgressionClient() {
     toast.success("Progression exported");
   };
 
+  const sendToTabStudio = () => {
+    if (progression.length === 0) return;
+    const tabGrid = progressionToTabGrid(progression, 16);
+    const draftPayload = {
+      version: 2,
+      instrument: "Steel",
+      tuningId: "guitar-standard",
+      bpm,
+      timeSignature: { numerator: 4, denominator: 4 },
+      noteDivision: 16,
+      noteLength: 85,
+      columnCount: 16,
+      grid: tabGrid,
+      fretboards: [
+        {
+          id: `fb-prog-${Date.now()}`,
+          name: "Progression Chords",
+          instrument: "Steel",
+          tuningId: "guitar-standard",
+          grid: tabGrid,
+        },
+      ],
+    };
+    const key = userId ? userKey(userId, "tab_studio_draft_v1") : "tab_studio_draft_v1";
+    writeStored(key, JSON.stringify(draftPayload));
+    writeStored("tab_studio_draft_v1", JSON.stringify(draftPayload));
+    toast.success("Progression sent to Tab Studio!", {
+      action: {
+        label: "Open Tab Studio",
+        onClick: () => {
+          window.location.href = "/tab-studio";
+        },
+      },
+    });
+  };
+
   return (
     <div className="space-y-4">
       {/* ─── Progression Builder ─── */}
@@ -260,9 +297,19 @@ export function ProgressionClient() {
               onClick={exportProgression}
               disabled={progression.length === 0}
               className="glass-pill p-1 text-[10px] font-black disabled:opacity-30 min-h-[28px] min-w-[28px]"
-              title="Export"
+              title="Export JSON"
             >
               <Download className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              onClick={sendToTabStudio}
+              disabled={progression.length === 0}
+              className="glass-pill flex items-center gap-1 border-[var(--color-mint)]/40 bg-[var(--color-mint)]/10 px-2 py-1 text-[10px] font-black uppercase text-[var(--color-mint)] transition hover:bg-[var(--color-mint)]/20 disabled:opacity-30 min-h-[28px]"
+              title="Send chords to Tab Studio"
+            >
+              <Layers className="h-3 w-3" />
+              <span className="hidden md:inline">To Tab</span>
             </button>
           </div>
         }

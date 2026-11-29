@@ -186,3 +186,12 @@ export function downloadBlob(name: string, content: string, type = "application/
   anchor.click();
   URL.revokeObjectURL(url);
 }
+
+export function downloadFileBlob(name: string, blob: Blob) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = name;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}

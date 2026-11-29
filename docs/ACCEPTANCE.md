@@ -103,12 +103,19 @@
   Tab Preview is positioned at the final section of the page; selecting a song
   automatically loads its most recent saved fretboard composition partiture.
   (FR-092)
+- **Studio Workbench Superpowers & UX** (2026-11-28): Fretboard tracks support
+  Mute, Solo, Volume sliders, track duplication, octave transpose, and MIDI
+  file export (.mid); Theory Lab progressions bridge directly to Tab Studio;
+  Interactive Fretboard provides a Chord Finder with reverse chord recognition;
+  Lyrics Library includes a line-by-line syllable guide and chord tag transposition;
+  the Global Search dialog serves as an interactive Command Palette (`⌘K`) with
+  shortcuts cheat sheet (`?`). (FR-093–FR-095)
 
 ## MVP definition (agreed)
 
 **MVP = all currently implemented features, monetization free-first.**
 
-MVP is done when every FR-001–FR-092 passes with:
+MVP is done when every FR-001–FR-095 passes with:
 
 1. PayPal **sandbox or unconfigured** (paid buttons degrade gracefully to
    "not configured"); live payments are Phase 2.

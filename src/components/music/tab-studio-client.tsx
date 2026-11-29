@@ -34,7 +34,7 @@ import { useAudio } from "@/components/music/audio-provider";
 import { useProductionSong } from "@/components/music/production-song-context";
 import { FileUploadButton } from "@/components/music/file-upload-button";
 import { GlassSurface } from "@/components/ui/glass-surface";
-import { createPartiture, deletePartiture, downloadBlob, fetchPartitures, updatePartiture } from "@/lib/music/client";
+import { createPartiture, deletePartiture, downloadBlob, downloadFileBlob, fetchPartitures, updatePartiture } from "@/lib/music/client";
 import { readStoredRaw, useCurrentUserId, usePersistentState, userKey, writeStored } from "@/lib/persist";
 import type { MusicPartitureRecord } from "@/lib/music/types";
 import {
@@ -49,6 +49,7 @@ import {
   type TabFretboardTrack,
 } from "@/lib/music/tab-grid";
 import { parseMidiFile, type MidiTrackData, type ParsedMidi } from "@/lib/music/midi-parser";
+import { exportTabToMidiBlob } from "@/lib/music/tab-midi-export";
 import {
   BASS_TUNINGS,
   GUITAR_TUNINGS,
@@ -79,6 +80,9 @@ export type FretboardTrack = {
   instrument: InstrumentType;
   tuningId: string;
   grid: GridRow[];
+  muted?: boolean;
+  solo?: boolean;
+  volume?: number;
 };
 
 type FretboardComposition = {
@@ -593,6 +597,82 @@ export function TabStudioClient() {
     toast.message(`Removed ${target?.name ?? "fretboard"}`);
   }
 
+  function toggleFretboardMute(id: string) {
+    setFretboards((current) =>
+      current.map((fb) => (fb.id === id ? { ...fb, muted: !fb.muted } : fb))
+    );
+  }
+
+  function toggleFretboardSolo(id: string) {
+    setFretboards((current) =>
+      current.map((fb) => (fb.id === id ? { ...fb, solo: !fb.solo } : fb))
+    );
+  }
+
+  function setFretboardVolume(id: string, volume: number) {
+    setFretboards((current) =>
+      current.map((fb) => (fb.id === id ? { ...fb, volume } : fb))
+    );
+  }
+
+  function duplicateFretboard(id: string) {
+    setFretboards((current) => {
+      const idx = current.findIndex((fb) => fb.id === id);
+      if (idx === -1) return current;
+      const source = current[idx];
+      const copy: FretboardTrack = {
+        ...source,
+        id: `fretboard-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: `${source.name} (Copy)`,
+        grid: source.grid.map((r) => ({ label: r.label, cells: [...r.cells] })),
+        muted: false,
+        solo: false,
+        volume: source.volume ?? 1,
+      };
+      const next = [...current];
+      next.splice(idx + 1, 0, copy);
+      return next;
+    });
+    toast.success("Track duplicated");
+  }
+
+  function transposeFretboard(id: string, semitones: number) {
+    setFretboards((current) =>
+      current.map((fb) => {
+        if (fb.id !== id) return fb;
+        const newGrid = fb.grid.map((row) => ({
+          label: row.label,
+          cells: row.cells.map((cell) => {
+            if (!cell || cell === "-") return cell;
+            const fret = parseInt(cell, 10);
+            if (Number.isNaN(fret)) return cell;
+            const shifted = fret + semitones;
+            return shifted >= 0 && shifted <= 24 ? String(shifted) : cell;
+          }),
+        }));
+        return { ...fb, grid: newGrid };
+      })
+    );
+    toast.success(semitones > 0 ? `Transposed +${semitones} st` : `Transposed ${semitones} st`);
+  }
+
+  function handleExportMidi() {
+    try {
+      const blob = exportTabToMidiBlob(fretboards, {
+        bpm,
+        timeSignature,
+        noteDivision,
+        noteLengthPercent: noteLength,
+      });
+      const activePartiture = savedPartitures.find((p) => p.id === activePartitureId);
+      const filename = `${activePartiture?.title ? activePartiture.title.replace(/[^a-zA-Z0-9_-]/g, "_") : "tab-composition"}.mid`;
+      downloadFileBlob(filename, blob);
+      toast.success(`Exported ${filename}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "MIDI export failed");
+    }
+  }
+
   function updateFretboardCell(fretboardId: string, rowIdx: number, columnIdx: number, value: string) {
     setFretboards((current) =>
       current.map((fb) => {
@@ -707,12 +787,13 @@ export function TabStudioClient() {
     return curve;
   }, []);
 
-  const playPluck = useCallback((fret: number, stringIdx: number, inst: InstrumentType, fbStrings: StringFreq[], time: number, duration: number) => {
+  const playPluck = useCallback((fret: number, stringIdx: number, inst: InstrumentType, fbStrings: StringFreq[], time: number, duration: number, volume = 1.0) => {
     if (fret < 0 || Number.isNaN(fret) || stringIdx >= fbStrings.length) return;
     const ctx = getAudioContext();
     const freq = fbStrings[stringIdx].base * 2 ** (fret / 12);
     const masterGain = ctx.createGain();
-    masterGain.gain.setValueAtTime(0.3, time);
+    const effectiveGain = 0.3 * Math.max(0, Math.min(2, volume));
+    masterGain.gain.setValueAtTime(effectiveGain, time);
 
     if (inst === "Overdrive") {
       const shaper = ctx.createWaveShaper();
@@ -754,7 +835,10 @@ export function TabStudioClient() {
       if (metronome && step % beatSteps === 0) {
         playMetronomeClick(time, step % measureSteps === 0);
       }
+      const hasAnySolo = fretboards.some((fb) => fb.solo);
       fretboards.forEach((fb) => {
+        if (hasAnySolo ? !fb.solo : fb.muted) return;
+        const trackVolume = typeof fb.volume === "number" ? fb.volume : 1.0;
         const tuningOpts = fb.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
         const fbTuning = tuningOpts.find((t) => t.id === fb.tuningId) || tuningOpts[0];
         const fbStrings = stringsFromTuning(fbTuning);
@@ -763,7 +847,7 @@ export function TabStudioClient() {
           if (cell !== "-" && cell !== "" && cell !== undefined) {
             const fretNum = parseInt(cell, 10);
             if (!Number.isNaN(fretNum) && fretNum >= 0 && stringIdx < fbStrings.length) {
-              playPluck(fretNum, stringIdx, fb.instrument, fbStrings, time, stepDuration * (noteLength / 100));
+              playPluck(fretNum, stringIdx, fb.instrument, fbStrings, time, stepDuration * (noteLength / 100), trackVolume);
             }
           }
         });
@@ -1679,7 +1763,16 @@ export function TabStudioClient() {
           </button>
           <button onClick={exportAsciiTab} className="glass-pill px-3 py-1.5 text-[10px] font-black uppercase tracking-widest" type="button">
             <Download className="mr-1 inline h-3.5 w-3.5" />
-            Export
+            Export ASCII
+          </button>
+          <button
+            onClick={handleExportMidi}
+            className="glass-pill px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-[var(--color-mint)] border-[var(--color-mint)]/30 hover:bg-[var(--color-mint)]/10"
+            type="button"
+            title="Export tab as Standard MIDI File (.mid)"
+          >
+            <Download className="mr-1 inline h-3.5 w-3.5" />
+            Export MIDI
           </button>
         </div>
       </GlassSurface>
@@ -1908,7 +2001,90 @@ export function TabStudioClient() {
                         </select>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {/* Mute button */}
+                        <button
+                          type="button"
+                          onClick={() => toggleFretboardMute(fb.id)}
+                          className={`h-7 px-2 rounded-lg border text-[11px] font-black transition ${
+                            fb.muted
+                              ? "border-amber-500/60 bg-amber-500/20 text-amber-300"
+                              : "border-white/10 text-[var(--color-sand-2)] hover:border-white/20 hover:text-white"
+                          }`}
+                          title={fb.muted ? "Unmute track" : "Mute track"}
+                          aria-label={`Mute ${fb.name}`}
+                          aria-pressed={Boolean(fb.muted)}
+                        >
+                          M
+                        </button>
+
+                        {/* Solo button */}
+                        <button
+                          type="button"
+                          onClick={() => toggleFretboardSolo(fb.id)}
+                          className={`h-7 px-2 rounded-lg border text-[11px] font-black transition ${
+                            fb.solo
+                              ? "border-emerald-500/60 bg-emerald-500/20 text-emerald-300 shadow-sm shadow-emerald-500/30"
+                              : "border-white/10 text-[var(--color-sand-2)] hover:border-white/20 hover:text-white"
+                          }`}
+                          title={fb.solo ? "Unsolo track" : "Solo track"}
+                          aria-label={`Solo ${fb.name}`}
+                          aria-pressed={Boolean(fb.solo)}
+                        >
+                          S
+                        </button>
+
+                        {/* Volume slider */}
+                        <div className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-black/20 px-2 py-1 text-[11px]">
+                          <Sliders className="h-3 w-3 text-[var(--color-sand-2)]" />
+                          <input
+                            type="range"
+                            min="0"
+                            max="1"
+                            step="0.05"
+                            value={fb.volume ?? 1}
+                            onChange={(e) => setFretboardVolume(fb.id, parseFloat(e.target.value))}
+                            className="h-1.5 w-12 cursor-pointer accent-[var(--color-mint)]"
+                            title={`Volume: ${Math.round((fb.volume ?? 1) * 100)}%`}
+                            aria-label={`Volume for ${fb.name}`}
+                          />
+                          <span className="font-mono text-[9px] text-[var(--color-sand-2)] w-6 text-right">
+                            {Math.round((fb.volume ?? 1) * 100)}%
+                          </span>
+                        </div>
+
+                        {/* Transpose buttons */}
+                        <div className="flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => transposeFretboard(fb.id, -12)}
+                            className="h-7 px-1.5 rounded-lg border border-white/10 text-[10px] font-mono font-bold text-[var(--color-sand-2)] hover:border-white/20 hover:text-white"
+                            title="Transpose down 1 octave (-12 st)"
+                          >
+                            -8va
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => transposeFretboard(fb.id, 12)}
+                            className="h-7 px-1.5 rounded-lg border border-white/10 text-[10px] font-mono font-bold text-[var(--color-sand-2)] hover:border-white/20 hover:text-white"
+                            title="Transpose up 1 octave (+12 st)"
+                          >
+                            +8va
+                          </button>
+                        </div>
+
+                        {/* Duplicate button */}
+                        <button
+                          type="button"
+                          onClick={() => duplicateFretboard(fb.id)}
+                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 text-[var(--color-sand-2)] transition hover:border-[var(--color-mint)]/40 hover:bg-[var(--color-mint)]/10 hover:text-[var(--color-mint)]"
+                          title={`Duplicate ${fb.name}`}
+                          aria-label={`Duplicate ${fb.name}`}
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                        </button>
+
+                        {/* Remove button */}
                         {fretboards.length > 1 && (
                           <button
                             type="button"
@@ -2049,7 +2225,16 @@ export function TabStudioClient() {
                     title="Export ASCII tab to file"
                   >
                     <Download className="mr-1 inline h-3 w-3" />
-                    Export
+                    Export ASCII
+                  </button>
+                  <button
+                    onClick={handleExportMidi}
+                    className="glass-pill px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-[var(--color-mint)] border-[var(--color-mint)]/30 hover:bg-[var(--color-mint)]/10"
+                    type="button"
+                    title="Export tab as Standard MIDI File (.mid)"
+                  >
+                    <Download className="mr-1 inline h-3 w-3" />
+                    Export MIDI
                   </button>
                 </div>
               </div>

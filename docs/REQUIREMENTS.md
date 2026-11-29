@@ -308,6 +308,20 @@
   section below the Interactive Fretboard Grid. Selecting a song automatically
   loads the last saved fretboard composition partiture into the fretboard grid
   and surfaces a notification banner.
+- FR-093 Tab Studio multi-track mixing & MIDI export: Fretboard tracks support
+  per-track Mute, Solo, Volume control, track duplication, and octave/semitone
+  transposition (`-8va` / `+8va`). Tab compositions can be exported directly as
+  Standard MIDI Files (`.mid`) with multi-channel track mapping and tempo map.
+- FR-094 Theory Lab progression bridge & reverse chord finder: Chord progressions
+  can be exported directly into the Tab Studio grid (`progressionToTabGrid`),
+  mapping chord voicings across rhythmic steps with one-click navigation. The
+  interactive fretboard features a real-time Chord Finder mode with reverse
+  chord identification, interval breakdown, and strum auditioning.
+- FR-095 Songwriting & Command Palette enhancements: The Lyrics Library provides
+  a line-by-line syllable breakdown guide and one-click chord transposition
+  (`-1 st` / `+1 st`) across all bracketed chord tags. The global command palette
+  (`⌘K` / `Ctrl+K`) features quick workspace navigation, tool shortcuts, and
+  a keyboard shortcuts cheat sheet modal (`?`).
 
 ## Non-functional requirements
 

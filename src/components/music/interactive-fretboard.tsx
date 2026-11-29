@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, useCallback, useEffect } from "react";
-import { Volume2, Layers } from "lucide-react";
+import { Volume2, Layers, Music, Sparkles, RotateCcw, Play } from "lucide-react";
 import { useAudio } from "@/components/music/audio-provider";
 import { GlassSurface } from "@/components/ui/glass-surface";
 import {
@@ -12,6 +12,7 @@ import {
 } from "@/lib/music/tunings";
 import { playReferencePluck, type PluckInstrument } from "@/lib/music/instrument-synth";
 import { CHROMATIC } from "@/lib/music/notes";
+import { recognizeChord, formatRecognizedChord, type ChordRecognitionResult } from "@/lib/music/chord-recognition";
 
 type FretboardMode = "guitar" | "bass";
 type ScaleOverlay = "none" | "major" | "minor" | "pentatonic" | "blues";
@@ -72,6 +73,10 @@ export function InteractiveFretboard({
     fret: number;
   } | null>(null);
   const [localRootNote, setLocalRootNote] = useState(rootNote);
+  const [chordMode, setChordMode] = useState(false);
+  const [selectedChordNotes, setSelectedChordNotes] = useState<
+    Map<number, { fret: number; midi: number; note: string; octave: number; frequency: number; stringLabel: string }>
+  >(new Map());
 
   const tunings = mode === "guitar" ? GUITAR_TUNINGS : BASS_TUNINGS;
   const currentTuning = externalTuning || tunings[0];
@@ -104,10 +109,34 @@ export function InteractiveFretboard({
     return {
       note: CHROMATIC[notePitch % 12],
       octave: Math.floor(notePitch / 12) - 1,
+      midi: notePitch,
       frequency: stringData.frequency * 2 ** (fret / 12),
       stringLabel: stringData.label,
     };
   }, [strings]);
+
+  const recognizedChord = useMemo<ChordRecognitionResult | null>(() => {
+    if (selectedChordNotes.size < 2) return null;
+    const notesList = Array.from(selectedChordNotes.values());
+    const midiList = notesList.map((n) => n.midi);
+    const lowest = Math.min(...midiList);
+    return recognizeChord(midiList, lowest);
+  }, [selectedChordNotes]);
+
+  const strumChord = useCallback(() => {
+    if (selectedChordNotes.size === 0) return;
+    const ctx = getAudioContext();
+    const voice: PluckInstrument = mode === "bass" ? "bass" : "guitar-steel";
+    const sorted = Array.from(selectedChordNotes.values()).sort((a, b) => a.frequency - b.frequency);
+    sorted.forEach((noteItem, idx) => {
+      const time = ctx.currentTime + idx * 0.04;
+      playReferencePluck(ctx, noteItem.frequency, voice, time, 1.2);
+    });
+  }, [selectedChordNotes, getAudioContext, mode]);
+
+  const clearChord = useCallback(() => {
+    setSelectedChordNotes(new Map());
+  }, []);
 
   const getNoteAtPosition = useCallback((stringIdx: number, fret: number): string => {
     return getNoteInfoAtPosition(stringIdx, fret)?.note ?? "";
@@ -135,11 +164,24 @@ export function InteractiveFretboard({
     setLastPlayed({ ...info, fret });
     onNoteClick?.(stringIdx, fret, info.note);
 
+    if (chordMode) {
+      setSelectedChordNotes((prev) => {
+        const next = new Map(prev);
+        const existing = next.get(stringIdx);
+        if (existing && existing.fret === fret) {
+          next.delete(stringIdx);
+        } else {
+          next.set(stringIdx, { fret, ...info });
+        }
+        return next;
+      });
+    }
+
     setTimeout(() => {
       setActiveString(null);
       setActiveFret(null);
     }, 300);
-  }, [getAudioContext, mode, getNoteInfoAtPosition, onNoteClick]);
+  }, [getAudioContext, mode, getNoteInfoAtPosition, onNoteClick, chordMode]);
 
   const handleNoteHover = useCallback((stringIdx: number, fret: number, isEntering: boolean) => {
     setHoveredCell(isEntering ? { string: stringIdx, fret } : null);
@@ -213,6 +255,18 @@ export function InteractiveFretboard({
               ))}
             </select>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setChordMode((curr) => !curr)}
+            aria-pressed={chordMode}
+            className={`glass-pill flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest transition ${
+              chordMode ? "bg-[var(--color-copper)] text-white shadow-sm shadow-orange-500/30" : "text-[var(--color-sand-2)]"
+            }`}
+          >
+            <Sparkles className="h-3 w-3" />
+            {chordMode ? "Chord Finder ON" : "Chord Finder"}
+          </button>
 
           <button
             type="button"
@@ -295,6 +349,7 @@ export function InteractiveFretboard({
                 const isRoot = isInScale && note === localRootNote;
                 const isActive = activeString === stringIdx && activeFret === fret;
                 const isHovered = hoveredCell?.string === stringIdx && hoveredCell.fret === fret;
+                const isChordSelected = selectedChordNotes.get(stringIdx)?.fret === fret;
 
                 return (
                   <button
@@ -306,16 +361,18 @@ export function InteractiveFretboard({
                     onFocus={() => handleNoteHover(stringIdx, fret, true)}
                     onBlur={() => handleNoteHover(stringIdx, fret, false)}
                     aria-label={`${note}, ${stringData.label} string, fret ${fret}${isRoot ? ", root note" : isInScale ? ", in scale" : ""}`}
-                    aria-pressed={isActive}
+                    aria-pressed={isActive || isChordSelected}
                     className={`relative h-10 flex-1 rounded-sm border transition-all ${
-                      isActive
-                        ? "border-[var(--color-mint)] bg-[var(--color-mint)] text-black shadow-lg shadow-emerald-500/30"
-                        : isRoot
-                          ? "border-[var(--color-copper)] bg-[var(--color-copper)]/35 text-white shadow-sm shadow-orange-500/20"
-                          : isInScale
-                            ? "border-[var(--color-brass)]/40 bg-[var(--color-brass)]/20 text-[var(--color-brass)] hover:bg-[var(--color-brass)]/30"
-                            : "border-white/10 bg-white/5 text-[var(--color-sand-2)] hover:bg-white/10"
-                    } ${isHovered && !isActive ? "ring-1 ring-white/50" : ""}`}
+                      isChordSelected
+                        ? "border-[var(--color-copper)] bg-[var(--color-copper)] text-white shadow-md shadow-orange-500/30 ring-2 ring-[var(--color-copper)]"
+                        : isActive
+                          ? "border-[var(--color-mint)] bg-[var(--color-mint)] text-black shadow-lg shadow-emerald-500/30"
+                          : isRoot
+                            ? "border-[var(--color-copper)] bg-[var(--color-copper)]/35 text-white shadow-sm shadow-orange-500/20"
+                            : isInScale
+                              ? "border-[var(--color-brass)]/40 bg-[var(--color-brass)]/20 text-[var(--color-brass)] hover:bg-[var(--color-brass)]/30"
+                              : "border-white/10 bg-white/5 text-[var(--color-sand-2)] hover:bg-white/10"
+                    } ${isHovered && !isActive && !isChordSelected ? "ring-1 ring-white/50" : ""}`}
                     title={`${note} (${stringData.label} + ${fret})`}
                   >
                     <span className="absolute inset-0 flex items-center justify-center text-[10px] font-black">
@@ -328,6 +385,49 @@ export function InteractiveFretboard({
           ))}
           </div>
         </div>
+
+        {/* Real-time Chord Recognition banner */}
+        {chordMode && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--color-copper)]/30 bg-[var(--color-copper)]/10 px-4 py-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <Sparkles className="h-4 w-4 text-[var(--color-copper)]" />
+              <span className="text-xs font-bold text-[var(--color-sand-1)]">
+                {selectedChordNotes.size === 0
+                  ? "Click frets to build a chord"
+                  : selectedChordNotes.size === 1
+                    ? "Select at least 2 notes to identify chord"
+                    : recognizedChord
+                      ? `Chord: ${formatRecognizedChord(recognizedChord)}`
+                      : `Notes: ${Array.from(selectedChordNotes.values()).map((n) => n.note).join(", ")}`}
+              </span>
+              {recognizedChord && (
+                <span className="rounded bg-[var(--color-copper)]/20 px-2 py-0.5 font-mono text-[10px] font-black text-[var(--color-copper)]">
+                  {recognizedChord.matchedNotes.join(" · ")}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={strumChord}
+                disabled={selectedChordNotes.size === 0}
+                className="glass-pill flex items-center gap-1 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-white bg-[var(--color-copper)] hover:bg-[var(--color-copper)]/80 disabled:opacity-40"
+              >
+                <Play className="h-3 w-3 fill-current" />
+                Strum
+              </button>
+              <button
+                type="button"
+                onClick={clearChord}
+                disabled={selectedChordNotes.size === 0}
+                className="glass-pill flex items-center gap-1 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-[var(--color-sand-2)] hover:text-white disabled:opacity-40"
+              >
+                <RotateCcw className="h-3 w-3" />
+                Clear
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Last played note readout */}
         <div className="mt-3 flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-[11px]">
@@ -375,16 +475,23 @@ export function InteractiveFretboard({
           <span className="text-[10px] font-black uppercase tracking-widest text-[var(--color-sand-2)]">
             Open strings:
           </span>
-          {strings.map((stringData, idx) => (
-            <button
-              key={stringData.label}
-              type="button"
-              onClick={() => handleNoteClick(idx, 0)}
-              className="glass-pill px-2 py-1 text-[10px] font-black text-[var(--color-mint)] hover:bg-[var(--color-mint)] hover:text-black transition"
-            >
-              {stringData.note}
-            </button>
-          ))}
+          {strings.map((stringData, idx) => {
+            const isOpenSelected = selectedChordNotes.get(idx)?.fret === 0;
+            return (
+              <button
+                key={stringData.label}
+                type="button"
+                onClick={() => handleNoteClick(idx, 0)}
+                className={`glass-pill px-2.5 py-1 text-[10px] font-black transition ${
+                  isOpenSelected
+                    ? "border-[var(--color-copper)] bg-[var(--color-copper)] text-white shadow-sm ring-1 ring-[var(--color-copper)]"
+                    : "text-[var(--color-mint)] hover:bg-[var(--color-mint)] hover:text-black"
+                }`}
+              >
+                {stringData.label}: {stringData.note}
+              </button>
+            );
+          })}
         </div>
       </GlassSurface>
     </div>
