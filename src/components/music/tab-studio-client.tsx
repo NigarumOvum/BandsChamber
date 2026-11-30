@@ -49,6 +49,7 @@ import {
   type TabFretboardTrack,
 } from "@/lib/music/tab-grid";
 import { parseMidiFile, type MidiTrackData, type ParsedMidi } from "@/lib/music/midi-parser";
+import { toAlphaTex } from "@/lib/alphatab";
 import { exportTabToMidiBlob } from "@/lib/music/tab-midi-export";
 import {
   BASS_TUNINGS,
@@ -79,6 +80,7 @@ export type FretboardTrack = {
   name: string;
   instrument: InstrumentType;
   tuningId: string;
+  tuningName: string;
   grid: GridRow[];
   muted?: boolean;
   solo?: boolean;
@@ -211,6 +213,7 @@ function parseFretboardComposition(content: string): FretboardComposition | null
           name: `Fretboard 1 (${candidate.instrument})`,
           instrument: candidate.instrument as InstrumentType,
           tuningId: candidate.tuningId as string,
+          tuningName: "Standard",
           grid: candidate.grid as GridRow[],
         },
       ];
@@ -378,6 +381,7 @@ export function TabStudioClient() {
   const playingRef = useRef(false);
   const schedulerRef = useRef<number | null>(null);
   const gridViewportRef = useRef<HTMLDivElement>(null);
+  const playerRef = useRef<AlphaTabPlayerControls>(null);
 
   const [columnCount, setColumnCount] = useState(16);
   const [fretboards, setFretboards] = useState<FretboardTrack[]>(() => [
@@ -386,6 +390,7 @@ export function TabStudioClient() {
       name: "Fretboard 1 (Steel Guitar)",
       instrument: "Steel",
       tuningId: "guitar-standard",
+      tuningName: GUITAR_TUNINGS[0].name,
       grid: buildEmptyGrid(stringsFromTuning(GUITAR_TUNINGS[0]), 16),
     },
   ]);
@@ -584,6 +589,7 @@ export function TabStudioClient() {
       name: `Fretboard ${nextNum} (${defaultInst})`,
       instrument: defaultInst,
       tuningId: newTuning.id,
+      tuningName: newTuning.name,
       grid: buildEmptyGrid(newStrings, columnCount),
     };
     setFretboards((current) => [...current, newFretboard]);
@@ -1046,6 +1052,7 @@ export function TabStudioClient() {
           name: `Fretboard 1 (${restoredInstrument})`,
           instrument: restoredInstrument,
           tuningId: tuning.id,
+          tuningName: tuning.name,
           grid: reconcileTabGridRows(
             draft.grid,
             restoredStrings.map((string) => string.label),
@@ -1272,6 +1279,7 @@ export function TabStudioClient() {
             ...fb,
             id: fb.id || `fretboard-${idx + 1}`,
             name: fb.name || `Fretboard ${idx + 1} (${fb.instrument})`,
+            tuningName: fbTuning.name,
             grid: reconcileTabGridRows(
               fb.grid,
               targetStrings.map((s) => s.label),
@@ -1295,6 +1303,7 @@ export function TabStudioClient() {
           name: `Fretboard 1 (${composition.instrument})`,
           instrument: composition.instrument,
           tuningId: composition.tuningId,
+          tuningName: tuning.name,
           grid: reconciled,
         };
         setFretboards([singleFb]);
@@ -1322,6 +1331,7 @@ export function TabStudioClient() {
         name: `Fretboard 1 (${legacyInstrument})`,
         instrument: legacyInstrument,
         tuningId: legacyTuning.id,
+        tuningName: legacyTuning.name,
         grid: parsed,
       };
       setFretboards([singleFb]);
@@ -1494,6 +1504,7 @@ export function TabStudioClient() {
         name: selected.name,
         instrument: selected.instrument,
         tuningId: tuning.id,
+        tuningName: tuning.name,
         grid: reconcileTabGridRows(
           selected.grid,
           stringsFromTuning(tuning).map((string) => string.label),
@@ -1554,6 +1565,7 @@ export function TabStudioClient() {
           name: t.name,
           instrument: t.instrument,
           tuningId: t.tuningId,
+          tuningName: t.instrument === "Bass" ? BASS_TUNINGS[0].name : GUITAR_TUNINGS[0].name,
           grid: t.grid,
         }));
 
