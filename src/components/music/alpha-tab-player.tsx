@@ -4,6 +4,8 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 
 /** Exposed playback controls for the alphaTab player. */
 export interface AlphaTabPlayerControls {
+  playing: boolean;
+  offsetMs: number;
   play: () => void;
   pause: () => void;
   stop: () => void;
@@ -62,6 +64,7 @@ const AlphaTabPlayerImpl = forwardRef<AlphaTabPlayerControls, AlphaTabPlayerProp
     const [beatMs, setBeatMs] = useState(0);
     const [totalMs, setTotalMs] = useState(0);
     const [progress, setProgress] = useState(0); // 0..1
+    const [playing, setPlaying] = useState(false);
 
     const setupEvents = useCallback(() => {
       const api = apiRef.current;
@@ -86,10 +89,14 @@ const AlphaTabPlayerImpl = forwardRef<AlphaTabPlayerControls, AlphaTabPlayerProp
       subscribe("stateChanged", (e: any) => {
         const st = e?.newState ?? e?.state ?? api.state;
         onPlaying(st);
+        setPlaying(st === "playing" || st === "started" || st === "running");
       });
 
       // alphaTab finished event
-      subscribe("finished", () => onPlayingChange?.(false, "ended"));
+      subscribe("finished", () => {
+        setPlaying(false);
+        onPlayingChange?.(false, "ended");
+      });
 
       // alphaTab position changed (ms)
       subscribe("positionChanged", (e: any) => {
@@ -210,7 +217,9 @@ const AlphaTabPlayerImpl = forwardRef<AlphaTabPlayerControls, AlphaTabPlayerProp
           }
         }
       },
-    }), [format]);
+      playing: playing,
+      offsetMs: beatMs,
+    }), [format, playing]);
 
     return (
       <div

@@ -50,6 +50,7 @@ import {
 } from "@/lib/music/tab-grid";
 import { parseMidiFile, type MidiTrackData, type ParsedMidi } from "@/lib/music/midi-parser";
 import { toAlphaTex } from "@/lib/alphatab";
+import { AlphaTabPlayer, type AlphaTabPlayerControls } from "@/components/music/alpha-tab-player";
 import { exportTabToMidiBlob } from "@/lib/music/tab-midi-export";
 import {
   BASS_TUNINGS,
@@ -425,6 +426,8 @@ export function TabStudioClient() {
   const [noteDivision, setNoteDivision] = useState<NoteDivision>(16);
   const [noteLength, setNoteLength] = useState(100);
   const [playhead, setPlayhead] = useState(-1);
+  const [playheadMs, setPlayheadMs] = useState(0);
+  const [totalMs, setTotalMs] = useState(0);
   const [metronome, setMetronome] = useState(false);
   const [savedPartitures, setSavedPartitures] = useState<MusicPartitureRecord[]>([]);
   const [activePartitureId, setActivePartitureId] = useState<string | null>(null);
@@ -440,6 +443,17 @@ export function TabStudioClient() {
     ? userKey(userId, `tab_studio_draft:${selectedSongId}`)
     : TAB_DRAFT_KEY;
   const lastWrittenDraftRef = useRef<string | null>(null);
+
+  const alphaTabSource = useMemo(() => {
+    return toAlphaTex(
+      fretboards,
+      bpm,
+      timeSignature,
+      noteDivision,
+      columnCount,
+    ).source;
+  }, [fretboards, bpm, timeSignature, noteDivision, columnCount]);
+
   const autoLoadedSongIdRef = useRef<string | null>(null);
 
   // Multi-track MIDI separation state
@@ -536,6 +550,43 @@ export function TabStudioClient() {
     window.addEventListener("keydown", handleHistoryShortcut);
     return () => window.removeEventListener("keydown", handleHistoryShortcut);
   }, [handleHistoryShortcut]);
+
+  // Keyboard shortcuts for the alphaTab player transport.
+  useEffect(() => {
+    const onAlphaTabKey = (event: KeyboardEvent) => {
+      // Ignore if focus is in an input/textarea/select
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+      if (event.code === "Space") {
+        event.preventDefault();
+        if (playerRef.current) {
+          playerRef.current.playing ? playerRef.current.pause() : playerRef.current.play();
+        }
+      } else if (event.code === "ArrowRight") {
+        event.preventDefault();
+        if (playerRef.current && totalMs > 0) {
+          playerRef.current.seek(Math.min(totalMs, playerRef.current.offsetMs + 5000));
+        }
+      } else if (event.code === "ArrowLeft") {
+        event.preventDefault();
+        if (playerRef.current && totalMs > 0) {
+          playerRef.current.seek(Math.max(0, playerRef.current.offsetMs - 5000));
+        }
+      } else if (event.code === "End") {
+        event.preventDefault();
+        if (playerRef.current && totalMs > 0) {
+          playerRef.current.seek(totalMs);
+        }
+      } else if (event.code === "Home") {
+        event.preventDefault();
+        if (playerRef.current) {
+          playerRef.current.seek(0);
+        }
+      }
+    };
+    window.addEventListener("keydown", onAlphaTabKey);
+    return () => window.removeEventListener("keydown", onAlphaTabKey);
+  }, [totalMs]);
 
   function changeFretboardInstrument(fretboardId: string, nextInst: InstrumentType) {
     const nextOptions = nextInst === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
@@ -2314,6 +2365,128 @@ export function TabStudioClient() {
           </div>
         </GlassSurface>
       </div>
+
+      {/* alphaTab renderer + transport */}
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        {/* alphaTab player */}
+        <div className="lg:col-span-2">
+          <GlassSurface className="panel glass-shine flex flex-col gap-3 rounded-[1.75rem] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="eyebrow">♪ alphaTab.net Notation</div>
+                <h4 className="text-base font-black">Interactive Notation</h4>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => playerRef.current?.stop()}
+                  className="glass-pill px-3 py-1.5 text-[10px] font-black uppercase tracking-widest hover:border-[var(--color-brass)]"
+                  type="button"
+                  title="Stop playback"
+                >
+                  <Square className="mr-1 inline h-3.5 w-3.5" />
+                  Stop
+                </button>
+                <button
+                  onClick={() => playerRef.current?.play()}
+                  className="glass-pill px-3 py-1.5 text-[10px] font-black uppercase tracking-widest hover:border-[var(--color-mint)]"
+                  type="button"
+                  title="Play / pause"
+                >
+                  {playerRef.current?.playing ?? false ? (
+                    <Square className="mr-1 inline h-3.5 w-3.5 fill-current" />
+                  ) : (
+                    <Play className="mr-1 inline h-3.5 w-3.5 fill-current" />
+                  )}
+                  {playerRef.current?.playing ?? false ? 'Pause' : 'Play'}
+                </button>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-black uppercase tracking-widest text-[var(--color-sand-2)]">Tempo</span>
+                <input
+                  type="range"
+                  min={40}
+                  max={260}
+                  value={bpm}
+                  onChange={(e) => {
+                    setBpm(Number(e.target.value));
+                    playerRef.current?.setTempo(Number(e.target.value));
+                  }}
+                  className="flex-1 appearance-none h-1.5 rounded-full bg-[var(--color-sand-3)] accent-[var(--color-mint)]"
+                />
+                <span className="text-xs font-black text-[var(--color-sand-1)] w-10 text-right">{bpm}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-black uppercase tracking-widest text-[var(--color-sand-2)]">Progress</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={totalMs > 0 ? (playheadMs / totalMs) * 100 : 0}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    if (totalMs > 0) {
+                      playerRef.current?.seek((val / 100) * totalMs);
+                    }
+                  }}
+                  className="flex-1 appearance-none h-1.5 rounded-full bg-[var(--color-sand-3)] accent-[var(--color-mint)]"
+                />
+                <span className="text-xs font-black text-[var(--color-sand-1)] w-14 text-right">
+                  {totalMs > 0 ? `${Math.round(playheadMs)}/${Math.round(totalMs)}ms` : '—'}
+                </span>
+              </div>
+            </div>
+          </GlassSurface>
+        </div>
+        {/* Per-fretboard mix (alphaTab) */}
+        <div className="flex flex-col gap-3">
+          <GlassSurface className="panel glass-shine flex flex-col gap-2 rounded-[1.75rem] p-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-black uppercase tracking-widest text-[var(--color-sand-2)]">Track mix</span>
+              <span className="text-[10px] font-black uppercase tracking-widest text-[var(--color-sand-2)]">Fretboard</span>
+            </div>
+            {fretboards.map((fb, idx) => (
+              <div key={fb.id} className="flex items-center gap-2">
+                <button
+                  onClick={() => playerRef.current?.changeTrackMute(idx, !fb.muted)}
+                  className={`flex-1 rounded-lg border px-2 py-1 text-[10px] font-black uppercase tracking-widest transition ${
+                    fb.muted
+                      ? 'border-red-500/40 bg-red-500/10 text-red-400'
+                      : 'border-white/10 bg-black/20 text-[var(--color-sand-2)] hover:border-[var(--color-mint)]/40'
+                  }`}
+                  title={`Mute fretboard ${idx + 1} (${fb.name})`}
+                >
+                  {fb.muted ? 'Muted' : 'Mute'}
+                </button>
+                <button
+                  onClick={() => playerRef.current?.changeTrackSolo(idx, !fb.solo)}
+                  className={`flex-1 rounded-lg border px-2 py-1 text-[10px] font-black uppercase tracking-widest transition ${
+                    fb.solo
+                      ? 'border-yellow-500/40 bg-yellow-500/10 text-yellow-400'
+                      : 'border-white/10 bg-black/20 text-[var(--color-sand-2)] hover:border-[var(--color-mint)]/40'
+                  }`}
+                  title={`Solo fretboard ${idx + 1} (${fb.name})`}
+                >
+                  {fb.solo ? 'Solo' : 'Solo'}
+                </button>
+                <div className="w-20">
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={fb.volume ?? 1}
+                    onChange={(e) => playerRef.current?.changeTrackVolume(idx, Number(e.target.value))}
+                    className="h-1 rounded-full bg-[var(--color-sand-3)] accent-[var(--color-mint)]"
+                  />
+                </div>
+                <span className="w-6 text-right text-[10px] font-black text-[var(--color-sand-2)]">{idx + 1}</span>
+              </div>
+            ))}
+          </GlassSurface>
+        </div>
+      </section>
 
       {/* Final Section: Tab Preview & Saved Compositions */}
       <section className="grid grid-cols-1 gap-4 lg:grid-cols-3">
