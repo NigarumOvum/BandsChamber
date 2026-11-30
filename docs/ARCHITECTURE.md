@@ -148,6 +148,8 @@ Pro $9.99 mo / Lifetime $149), `membership_subscriptions`
 - **Tabs**: fretboard grid ⇄ ASCII (`gridToAscii`/`multiFretboardToAscii`/`parseAsciiTab`) ⇄ song
   partitures; step playback with loop/playhead. Studio Workspace notation
   supports multi-fretboard tracks (independent instruments and tunings,
+  sequential playback by default — each fretboard plays its grid end-to-end
+  before the next, with an optional "Play all at once" toggle for
   simultaneous playback across staves), dynamic multi-fretboard ASCII preview
   placed in the final section, and automatic loading of the most recent saved
   composition partiture on song selection. Track mixing includes Mute, Solo,

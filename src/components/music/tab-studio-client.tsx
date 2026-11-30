@@ -407,6 +407,14 @@ export function TabStudioClient() {
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [loopPlayback, setLoopPlayback] = useState(false);
+  // Sequential playback: which fretboard in the list is currently playing.
+  const [activeFretboardIdx, setActiveFretboardIdx] = useState(0);
+  const activeFretboardIdxRef = useRef(0);
+  useEffect(() => {
+    activeFretboardIdxRef.current = activeFretboardIdx;
+  }, [activeFretboardIdx]);
+  // Simultaneous playback toggle (Guitar Pro-style per-staff solo override).
+  const [playAllAtOnce, setPlayAllAtOnce] = useState(false);
   const [bpm, setBpm] = useState(120);
   const [timeSignature, setTimeSignature] = useState<TimeSignature>({ numerator: 4, denominator: 4 });
   const [noteDivision, setNoteDivision] = useState<NoteDivision>(16);
@@ -763,18 +771,28 @@ export function TabStudioClient() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [instrument]);
 
-  // Keyboard shortcut: Space to play/pause
+  // Keyboard shortcuts: Space to play/pause; F1/F2 to move between fretboards in sequence.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.code !== "Space") return;
-      const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
-      event.preventDefault();
-      setIsPlaying((current) => !current);
+      if (event.code === "Space") {
+        const target = event.target as HTMLElement | null;
+        if (target && (target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+        event.preventDefault();
+        setIsPlaying((current) => !current);
+        return;
+      }
+      if (fretboards.length < 2) return;
+      if (event.code === "F1") {
+        setActiveFretboardIdx((current) => Math.max(0, (current ?? 0) - 1));
+        event.preventDefault();
+      } else if (event.code === "F2") {
+        setActiveFretboardIdx((current) => Math.min(fretboards.length - 1, (current ?? 0) + 1));
+        event.preventDefault();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [fretboards.length]);
 
   const createOverdriveCurve = useCallback(() => {
     const nSamples = 44100;
@@ -820,6 +838,11 @@ export function TabStudioClient() {
     playingRef.current = isPlaying;
   }, [isPlaying]);
 
+  // ── Playback scheduler ─────────────────────────────────────────────────────
+  // In sequential mode each fretboard plays its own timeline end-to-end before
+  // the next one starts (Guitar Pro-style multi-staff playback). Only the
+  // active fretboard is sounded on every step; the ref mirror keeps the
+  // scheduler loop in sync without re-subscribing on every fretboard change.
   useEffect(() => {
     if (!isPlaying) return undefined;
 
@@ -830,28 +853,42 @@ export function TabStudioClient() {
     let currentStep = Math.max(0, playhead);
     let nextStepTime = ctx.currentTime + 0.1;
 
+    const playFretboard = (fb: FretboardTrack, step: number, time: number) => {
+      if (!fb.grid[0]?.cells.length) return;
+      const hasAnySolo = fretboards.some((f) => f.solo);
+      if (fb.solo) {
+        if (hasAnySolo) return;
+      } else if (fb.muted) {
+        return;
+      }
+      const trackVolume = typeof fb.volume === "number" ? fb.volume : 1.0;
+      const tuningOpts = fb.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
+      const fbTuning = tuningOpts.find((t) => t.id === fb.tuningId) || tuningOpts[0];
+      const fbStrings = stringsFromTuning(fbTuning);
+      fb.grid.forEach((row, stringIdx) => {
+        const cell = row.cells[step];
+        if (cell !== "-" && cell !== "" && cell !== undefined) {
+          const fretNum = parseInt(cell, 10);
+          if (!Number.isNaN(fretNum) && fretNum >= 0 && stringIdx < fbStrings.length) {
+            playPluck(fretNum, stringIdx, fb.instrument, fbStrings, time, stepDuration * (noteLength / 100), trackVolume);
+          }
+        }
+      });
+    };
+
     const scheduleStep = (step: number, time: number) => {
       setPlayhead(step);
       if (metronome && step % beatSteps === 0) {
         playMetronomeClick(time, step % measureSteps === 0);
       }
-      const hasAnySolo = fretboards.some((fb) => fb.solo);
-      fretboards.forEach((fb) => {
-        if (hasAnySolo ? !fb.solo : fb.muted) return;
-        const trackVolume = typeof fb.volume === "number" ? fb.volume : 1.0;
-        const tuningOpts = fb.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
-        const fbTuning = tuningOpts.find((t) => t.id === fb.tuningId) || tuningOpts[0];
-        const fbStrings = stringsFromTuning(fbTuning);
-        fb.grid.forEach((row, stringIdx) => {
-          const cell = row.cells[step];
-          if (cell !== "-" && cell !== "" && cell !== undefined) {
-            const fretNum = parseInt(cell, 10);
-            if (!Number.isNaN(fretNum) && fretNum >= 0 && stringIdx < fbStrings.length) {
-              playPluck(fretNum, stringIdx, fb.instrument, fbStrings, time, stepDuration * (noteLength / 100), trackVolume);
-            }
-          }
-        });
-      });
+      if (playAllAtOnce) {
+        // Simultaneous: every fretboard sounds at the same step.
+        fretboards.forEach((fb) => playFretboard(fb, step, time));
+      } else {
+        // Sequential: only the active fretboard sounds, then advance.
+        const fb = fretboards[activeFretboardIdxRef.current];
+        if (fb) playFretboard(fb, step, time);
+      }
     };
 
     const schedulerLoop = () => {
@@ -860,20 +897,44 @@ export function TabStudioClient() {
       if (nextStepTime < now - LOOKAHEAD_SECONDS) {
         nextStepTime = now + 0.05;
       }
-      const maxColumns = fretboards[0]?.grid[0]?.cells.length ?? columnCount;
-      while (nextStepTime < now + LOOKAHEAD_SECONDS) {
-        if (currentStep >= maxColumns) {
-          if (!loopPlayback) {
-            setIsPlaying(false);
-            setPlayhead(-1);
-            return;
+      if (playAllAtOnce) {
+        const maxColumns = columnCount;
+        while (nextStepTime < now + LOOKAHEAD_SECONDS) {
+          if (currentStep >= maxColumns) {
+            if (!loopPlayback) {
+              setIsPlaying(false);
+              setPlayhead(-1);
+              return;
+            }
+            currentStep = 0;
+            nextStepTime += stepDuration;
           }
-          currentStep = 0;
+          scheduleStep(currentStep, nextStepTime);
+          currentStep += 1;
           nextStepTime += stepDuration;
         }
-        scheduleStep(currentStep, nextStepTime);
-        currentStep += 1;
-        nextStepTime += stepDuration;
+      } else {
+        const fb = fretboards[activeFretboardIdxRef.current];
+        const maxColumns = fb?.grid[0]?.cells.length ?? columnCount;
+        while (nextStepTime < now + LOOKAHEAD_SECONDS) {
+          if (currentStep >= maxColumns) {
+            // Exhausted the current fretboard's grid — move to the next one in sequence.
+            const nextIdx = activeFretboardIdxRef.current + 1;
+            if (nextIdx >= fretboards.length) {
+              // Completed the full sequence.
+              setIsPlaying(false);
+              setPlayhead(-1);
+              return;
+            }
+            setActiveFretboardIdx(nextIdx);
+            activeFretboardIdxRef.current = nextIdx;
+            currentStep = 0;
+            nextStepTime += stepDuration;
+          }
+          scheduleStep(currentStep, nextStepTime);
+          currentStep += 1;
+          nextStepTime += stepDuration;
+        }
       }
     };
 
@@ -1554,6 +1615,34 @@ export function TabStudioClient() {
               <Rewind className="h-4 w-4" />
             </button>
             <button
+              onClick={() => jumpPlayhead(-beatSteps)}
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-zinc-900/60 text-[var(--color-sand-1)] transition hover:border-[var(--color-mint)] hover:text-white"
+              type="button"
+              title="Jump back one beat"
+            >
+              <Rewind className="h-4 w-4" />
+            </button>
+            <button
+              onClick={() => setActiveFretboardIdx((current) => Math.max(0, (current ?? 0) - 1))}
+              disabled={activeFretboardIdx === 0}
+              aria-label="Previous fretboard"
+              title="Previous fretboard (F1)"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-zinc-900/60 text-[var(--color-sand-1)] transition hover:border-[var(--color-mint)] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              type="button"
+            >
+              <Undo2 className="h-4 w-4" />
+            </button>
+            <button
+              onClick={() => setActiveFretboardIdx((current) => Math.min(fretboards.length - 1, (current ?? 0) + 1))}
+              disabled={activeFretboardIdx >= fretboards.length - 1}
+              aria-label="Next fretboard"
+              title="Next fretboard (F2)"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-zinc-900/60 text-[var(--color-sand-1)] transition hover:border-[var(--color-mint)] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              type="button"
+            >
+              <Redo2 className="h-4 w-4" />
+            </button>
+            <button
               onClick={() => setIsPlaying((current) => !current)}
               className={`flex h-11 w-11 items-center justify-center rounded-full transition-all ${
                 isPlaying
@@ -1565,6 +1654,17 @@ export function TabStudioClient() {
             >
               {isPlaying ? <Square className="h-5 w-5 fill-current" /> : <Play className="ml-0.5 h-5 w-5 fill-current" />}
             </button>
+            <label className="flex items-center gap-1.5 cursor-pointer px-1">
+              <input
+                type="checkbox"
+                checked={playAllAtOnce}
+                onChange={(e) => setPlayAllAtOnce(e.target.checked)}
+                className="h-4 w-4 rounded border-white/20 cursor-pointer accent-[var(--color-mint)]"
+              />
+              <span className="text-[10px] font-black uppercase tracking-widest text-[var(--color-sand-2)] peer-checked:text-[var(--color-mint)]">
+                Play all at once
+              </span>
+            </label>
             <button
               onClick={() => jumpPlayhead(beatSteps)}
               className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-zinc-900/60 text-[var(--color-sand-1)] transition hover:border-[var(--color-mint)] hover:text-white"
@@ -1825,6 +1925,12 @@ export function TabStudioClient() {
                 <Plus className="h-3.5 w-3.5" />
                 Add Fretboard
               </button>
+              {fretboards.length > 1 ? (
+                <span className="glass-pill flex items-center gap-1 px-2.5 py-1 font-mono text-[10px] font-bold tabular-nums text-[var(--color-mint)]">
+                  <Layers className="h-3 w-3" />
+                  Fretboard {activeFretboardIdx + 1} / {fretboards.length}
+                </span>
+              ) : null}
               {playheadPosition ? (
                 <span className="glass-pill px-2.5 py-1 font-mono text-[10px] font-bold tabular-nums text-[var(--color-mint)]">
                   Bar {playheadPosition.bar} · Beat {playheadPosition.beat}

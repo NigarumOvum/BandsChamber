@@ -7,12 +7,9 @@
   reload. The Interactive Fretboard labels frets 1–12 with inlays, plays on
   click or hover after enabling Hover Play, highlights the root vs. in-scale
   frets, shows the last-played note/Hz/string/fret, and scrolls horizontally
-  on phones. Progressions renders directly on the home page below the Harmony tab
-  area. Navbar shows compact harmony link; fullscreen button is next to the page
-  title; navbar controls are icon-only. Chord Constructor How-to-Play Play chord
-  sounds per instrument and follows inversion; Progressions has no Chord Voicing
-  Preview section. Metronome and Tuner removed from Harmony tab (2026-11-21).
-  (FR-012, FR-016–FR-019, FR-041, FR-042)
+  on phones. It is keyboard-operable: arrow keys move the selection, Enter or
+  Space plays the focused note, and Escape clears it.
+  (FR-012, FR-016–FR-019, FR-041, FR-042, FR-089)
 - **Music theory analysis** (2026-11-21): Roman numeral analysis labels any
   progression in any key/scale; mode interchange detects borrowed chords with
   source mode; cadence detection finds Authentic/Plagal/Half/Deceptive/Backdoor/
@@ -98,18 +95,20 @@
   (FR-091, NFR-009)
 - **Studio Workspace multi-fretboard & auto-load** (2026-11-28): In Studio
   Workspace notation / Tab Studio, users can add multiple fretboards with
-  distinct instruments/tunings; playback plays across all fretboard tracks
-  simultaneously; ASCII preview renders all fretboard tracks dynamically;
-  Tab Preview is positioned at the final section of the page; selecting a song
-  automatically loads its most recent saved fretboard composition partiture.
+  distinct instruments/tunings (each with mute, solo, volume); playback is
+  sequential by default (each fretboard plays its grid end-to-end before the
+  next) with an optional "Play all at once" toggle for simultaneous playback;
+  ASCII preview renders all fretboard tracks dynamically; Tab Preview is
+  positioned at the final section of the page; selecting a song automatically
+  loads its most recent saved fretboard composition partiture.
   (FR-092)
 - **Studio Workbench Superpowers & UX** (2026-11-28): Fretboard tracks support
   Mute, Solo, Volume sliders, track duplication, octave transpose, and MIDI
-  file export (.mid); Theory Lab progressions bridge directly to Tab Studio;
-  Interactive Fretboard provides a Chord Finder with reverse chord recognition;
-  Lyrics Library includes a line-by-line syllable guide and chord tag transposition;
-  the Global Search dialog serves as an interactive Command Palette (`⌘K`) with
-  shortcuts cheat sheet (`?`). (FR-093–FR-095)
+  file export (.mid); a composition can hold many fretboards each with its own
+  instrument/tuning, and saving the partiture archives the full fretboard set
+  (instrument, tuning, mute/solo/volume) for a single composition; Theory Lab
+  progressions bridge directly to Tab Studio;
+  (FR-093–FR-095)
 
 ## MVP definition (agreed)
 

@@ -284,7 +284,9 @@
   3/5/7/9 and a double inlay at 12, labels frets 1–12 (open-string fret 0 is
   the separate open-string row), reports the last played note/octave/Hz/
   string/fret with in-scale status, and scrolls horizontally with a 560 px
-  minimum width on narrow screens.
+  minimum width on narrow screens. It is fully keyboard-operable: arrow keys
+  move the selection across strings and frets, Enter or Space plays the
+  focused note, and Escape clears the selection.
 - FR-090 Better Auth migration: existing `app_user` identities (ids, scrypt
   hashes, verification timestamps, admin flag) are copied into
   `user`/`account` automatically on cold start and can be re-run with
@@ -301,17 +303,24 @@
 ### Studio Workspace & Multi-Fretboard Tab Studio (2026-11-28)
 - FR-092 Studio Workspace Interactive Fretboard Grid & Tab Studio multi-fretboard
   support: Users can add multiple fretboards to the Interactive Fretboard Grid,
-  each with independent instrument and tuning settings, and remove fretboards.
-  Playback schedules note plucks across all fretboard tracks simultaneously.
-  The ASCII Tab Preview dynamically formats and stacks all fretboards. In the
-  Studio Workspace layout, the Tab Preview section is positioned in the final
-  section below the Interactive Fretboard Grid. Selecting a song automatically
-  loads the last saved fretboard composition partiture into the fretboard grid
-  and surfaces a notification banner.
+  each with independent instrument, tuning, mute, solo, and volume settings, and
+  remove fretboards. Playback is sequential by default — each fretboard plays
+  its own grid end-to-end before the next begins — with an optional "Play all
+  at once" toggle that sounds all fretboards simultaneously (a Guitar Pro-style
+  overlap mode). The ASCII Tab Preview dynamically formats and stacks all
+  fretboards. In the Studio Workspace layout, the Tab Preview section is
+  positioned in the final section below the Interactive Fretboard Grid. Selecting
+  a song automatically loads the last saved fretboard composition partiture into
+  the fretboard grid and surfaces a notification banner. Keyboard: F1/F2 move
+  between fretboards while the playback controls are focused.
 - FR-093 Tab Studio multi-track mixing & MIDI export: Fretboard tracks support
   per-track Mute, Solo, Volume control, track duplication, and octave/semitone
-  transposition (`-8va` / `+8va`). Tab compositions can be exported directly as
-  Standard MIDI Files (`.mid`) with multi-channel track mapping and tempo map.
+  transposition (`-8va` / `+8va`). A composition can hold many fretboards each
+  with its own instrument and tuning; saving the partiture archives the full
+  fretboard set (instrument, tuning, and per-fretboard mute/solo/volume) as one
+  composition, and loading it restores every saved instrument. Tab compositions
+  can be exported directly as Standard MIDI Files (`.mid`) with multi-channel
+  track mapping and tempo map.
 - FR-094 Theory Lab progression bridge & reverse chord finder: Chord progressions
   can be exported directly into the Tab Studio grid (`progressionToTabGrid`),
   mapping chord voicings across rhythmic steps with one-click navigation. The

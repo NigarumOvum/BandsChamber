@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useCallback, useEffect } from "react";
+import React, { useMemo, useState, useCallback, useEffect, useRef } from "react";
 import { Volume2, Layers, Music, Sparkles, RotateCcw, Play } from "lucide-react";
 import { useAudio } from "@/components/music/audio-provider";
 import { GlassSurface } from "@/components/ui/glass-surface";
@@ -77,6 +77,9 @@ export function InteractiveFretboard({
   const [selectedChordNotes, setSelectedChordNotes] = useState<
     Map<number, { fret: number; midi: number; note: string; octave: number; frequency: number; stringLabel: string }>
   >(new Map());
+  const [focusedCell, setFocusedCell] = useState<{ string: number; fret: number } | null>(null);
+  const activeTimeoutRef = useRef<number | null>(null);
+  const cellRefs = useRef<Array<Array<HTMLButtonElement | null>>>([]);
 
   const tunings = mode === "guitar" ? GUITAR_TUNINGS : BASS_TUNINGS;
   const currentTuning = externalTuning || tunings[0];
@@ -100,6 +103,14 @@ export function InteractiveFretboard({
   }, [currentTuning]);
 
   const fretCount = 12;
+
+  // Rebuild the 2D ref map whenever the string count changes so DOM focus resolves.
+  useEffect(() => {
+    const map: Array<Array<HTMLButtonElement | null>> = Array.from({ length: strings.length }, () =>
+      Array.from({ length: fretCount }, () => null),
+    );
+    cellRefs.current = map;
+  }, [strings.length]);
 
   const getNoteInfoAtPosition = useCallback((stringIdx: number, fret: number) => {
     const stringData = strings[stringIdx];
@@ -152,6 +163,16 @@ export function InteractiveFretboard({
     return SCALE_PATTERNS[scaleOverlay].includes(interval);
   }, [scaleOverlay, localRootNote]);
 
+  // Unified cell selection: sets the highlight for both mouse clicks and keyboard focus.
+  const selectCell = useCallback((stringIdx: number, fret: number) => {
+    setActiveString(stringIdx);
+    setActiveFret(fret);
+    const info = getNoteInfoAtPosition(stringIdx, fret);
+    if (info) {
+      setLastPlayed({ note: info.note, octave: info.octave, frequency: info.frequency, stringLabel: info.stringLabel, fret });
+    }
+  }, [getNoteInfoAtPosition]);
+
   const handleNoteClick = useCallback((stringIdx: number, fret: number) => {
     const info = getNoteInfoAtPosition(stringIdx, fret);
     if (!info) return;
@@ -159,29 +180,24 @@ export function InteractiveFretboard({
     const voice: PluckInstrument = mode === "bass" ? "bass" : "guitar-steel";
     playReferencePluck(getAudioContext(), info.frequency, voice);
 
-    setActiveString(stringIdx);
-    setActiveFret(fret);
-    setLastPlayed({ ...info, fret });
+    selectCell(stringIdx, fret);
+    setFocusedCell({ string: stringIdx, fret });
     onNoteClick?.(stringIdx, fret, info.note);
 
-    if (chordMode) {
-      setSelectedChordNotes((prev) => {
-        const next = new Map(prev);
-        const existing = next.get(stringIdx);
-        if (existing && existing.fret === fret) {
-          next.delete(stringIdx);
-        } else {
-          next.set(stringIdx, { fret, ...info });
-        }
-        return next;
-      });
-    }
-
-    setTimeout(() => {
+    // Transient highlight after a click so the player sees what just played.
+    if (activeTimeoutRef.current !== null) window.clearTimeout(activeTimeoutRef.current);
+    activeTimeoutRef.current = window.setTimeout(() => {
       setActiveString(null);
       setActiveFret(null);
     }, 300);
-  }, [getAudioContext, mode, getNoteInfoAtPosition, onNoteClick, chordMode]);
+  }, [getAudioContext, mode, getNoteInfoAtPosition, onNoteClick, selectCell]);
+
+  const focusCell = useCallback((stringIdx: number, fret: number) => {
+    selectCell(stringIdx, fret);
+    setFocusedCell({ string: stringIdx, fret });
+    const el = cellRefs.current[stringIdx]?.[fret];
+    if (el) el.focus();
+  }, [selectCell]);
 
   const handleNoteHover = useCallback((stringIdx: number, fret: number, isEntering: boolean) => {
     setHoveredCell(isEntering ? { string: stringIdx, fret } : null);
@@ -194,6 +210,61 @@ export function InteractiveFretboard({
     playReferencePluck(getAudioContext(), info.frequency, voice);
     setLastPlayed({ ...info, fret });
   }, [hoverPlayActive, getAudioContext, mode, getNoteInfoAtPosition]);
+
+  const handleKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
+    // Never steal focus from native controls or the tab mechanism.
+    const target = event.target as HTMLElement;
+    if (target.closest("select, input, textarea, [contenteditable]")) return;
+    if (event.key === "Tab") return;
+
+    const cell = focusedCell;
+    let stringIdx = cell?.string ?? 0;
+    let fret = cell?.fret ?? 0;
+
+    switch (event.key) {
+      case "ArrowRight":
+      case "ArrowDown":
+        fret = Math.min(fretCount - 1, fret + 1);
+        break;
+      case "ArrowLeft":
+      case "ArrowUp":
+        fret = Math.max(0, fret - 1);
+        break;
+      case "Home":
+        fret = 0;
+        break;
+      case "End":
+        fret = fretCount - 1;
+        break;
+      case "ArrowDown":
+        stringIdx = Math.min(strings.length - 1, stringIdx + 1);
+        break;
+      case "ArrowUp":
+        stringIdx = Math.max(0, stringIdx - 1);
+        break;
+      case "Enter":
+      case " ":
+        event.preventDefault();
+        handleNoteClick(stringIdx, fret);
+        return;
+      case "Escape":
+        setActiveString(null);
+        setActiveFret(null);
+        return;
+      default:
+        return;
+    }
+
+    event.preventDefault();
+    focusCell(stringIdx, fret);
+  }, [focusedCell, fretCount, strings.length, handleNoteClick, focusCell]);
+
+  useEffect(() => {
+    const el = cellRefs.current[0]?.[0];
+    if (el) {
+      el.focus();
+    }
+  }, []);
 
   return (
     <div className={`space-y-4 ${className}`}>
@@ -260,9 +331,8 @@ export function InteractiveFretboard({
             type="button"
             onClick={() => setChordMode((curr) => !curr)}
             aria-pressed={chordMode}
-            className={`glass-pill flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest transition ${
-              chordMode ? "bg-[var(--color-copper)] text-white shadow-sm shadow-orange-500/30" : "text-[var(--color-sand-2)]"
-            }`}
+            className={`glass-pill flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest transition ${chordMode ? "bg-[var(--color-copper)] text-white shadow-sm shadow-orange-500/30" : "text-[var(--color-sand-2)]"
+              }`}
           >
             <Sparkles className="h-3 w-3" />
             {chordMode ? "Chord Finder ON" : "Chord Finder"}
@@ -274,9 +344,8 @@ export function InteractiveFretboard({
             aria-pressed={hoverPlayActive}
             disabled={playOnHover}
             title={playOnHover ? "Hover play is enabled for this view" : "Play notes as you hover the fretboard"}
-            className={`glass-pill flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest transition disabled:cursor-not-allowed ${
-              hoverPlayActive ? "bg-[var(--color-mint)] text-black" : "text-[var(--color-sand-2)]"
-            }`}
+            className={`glass-pill flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest transition disabled:cursor-not-allowed ${hoverPlayActive ? "bg-[var(--color-mint)] text-black" : "text-[var(--color-sand-2)]"
+              }`}
           >
             <Volume2 className="h-3 w-3" />
             {hoverPlayActive ? "Hover Play ON" : "Hover Play"}
@@ -300,89 +369,99 @@ export function InteractiveFretboard({
           )}
         </div>
 
-        <div className="-mx-1 overflow-x-auto px-1 pb-1">
+        {/* Interactive fretboard grid — keyboard navigation container */}
+        <div
+          role="grid"
+          tabIndex={0}
+          aria-label="Interactive fretboard. Use the arrow keys to move between strings and frets, then press Enter or Space to play. Press Escape to clear the selection."
+          aria-activedescendant={focusedCell ? `fret-cell-${focusedCell.string}-${focusedCell.fret}` : undefined}
+          onKeyDown={handleKeyDown}
+          className="-mx-1 overflow-x-auto px-1 pb-1"
+        >
           <div className="min-w-[560px] space-y-1">
-          {/* Fret numbers */}
-          <div className="flex pl-[52px]">
-            {Array.from({ length: fretCount }, (_, i) => (
-              <div
-                key={i}
-                className="flex-1 text-center text-[9px] font-bold text-[var(--color-sand-2)]"
-              >
-                {i + 1}
-              </div>
-            ))}
-          </div>
-
-          {/* Inlay strip (standard dot markers: 3, 5, 7, 9, double at 12) */}
-          <div className="flex pl-[52px]" aria-hidden="true">
-            {Array.from({ length: fretCount }, (_, i) => {
-              const fret = i + 1;
-              const hasSingleDot = [3, 5, 7, 9].includes(fret);
-              return (
-                <div key={fret} className="flex flex-1 items-center justify-center gap-1 py-0.5">
-                  {hasSingleDot ? <span className="h-1.5 w-1.5 rounded-full bg-white/30" /> : null}
-                  {fret === 12 ? (
-                    <>
-                      <span className="h-1.5 w-1.5 rounded-full bg-[var(--color-brass)]" />
-                      <span className="h-1.5 w-1.5 rounded-full bg-[var(--color-brass)]" />
-                    </>
-                  ) : null}
+            {/* Fret numbers */}
+            <div className="flex pl-[52px]">
+              {Array.from({ length: fretCount }, (_, i) => (
+                <div
+                  key={i}
+                  className="flex-1 text-center text-[9px] font-bold text-[var(--color-sand-2)]"
+                >
+                  {i + 1}
                 </div>
-              );
-            })}
-          </div>
+              ))}
+            </div>
 
-          {/* Strings */}
-          {strings.map((stringData, stringIdx) => (
-            <div key={stringData.label} className="flex items-center gap-1">
-              {/* String label */}
-              <div className="w-12 shrink-0 text-right text-xs font-black text-[var(--color-sand-2)]">
-                {stringData.label}
-              </div>
-
-              {/* Frets */}
+            {/* Inlay strip (standard dot markers: 3, 5, 7, 9, double at 12) */}
+            <div className="flex pl-[52px]" aria-hidden="true">
               {Array.from({ length: fretCount }, (_, i) => {
                 const fret = i + 1;
-                const note = getNoteAtPosition(stringIdx, fret);
-                const isInScale = isNoteInScale(note);
-                const isRoot = isInScale && note === localRootNote;
-                const isActive = activeString === stringIdx && activeFret === fret;
-                const isHovered = hoveredCell?.string === stringIdx && hoveredCell.fret === fret;
-                const isChordSelected = selectedChordNotes.get(stringIdx)?.fret === fret;
-
+                const hasSingleDot = [3, 5, 7, 9].includes(fret);
                 return (
-                  <button
-                    key={fret}
-                    type="button"
-                    onClick={() => handleNoteClick(stringIdx, fret)}
-                    onMouseEnter={() => handleNoteHover(stringIdx, fret, true)}
-                    onMouseLeave={() => handleNoteHover(stringIdx, fret, false)}
-                    onFocus={() => handleNoteHover(stringIdx, fret, true)}
-                    onBlur={() => handleNoteHover(stringIdx, fret, false)}
-                    aria-label={`${note}, ${stringData.label} string, fret ${fret}${isRoot ? ", root note" : isInScale ? ", in scale" : ""}`}
-                    aria-pressed={isActive || isChordSelected}
-                    className={`relative h-10 flex-1 rounded-sm border transition-all ${
-                      isChordSelected
-                        ? "border-[var(--color-copper)] bg-[var(--color-copper)] text-white shadow-md shadow-orange-500/30 ring-2 ring-[var(--color-copper)]"
-                        : isActive
-                          ? "border-[var(--color-mint)] bg-[var(--color-mint)] text-black shadow-lg shadow-emerald-500/30"
-                          : isRoot
-                            ? "border-[var(--color-copper)] bg-[var(--color-copper)]/35 text-white shadow-sm shadow-orange-500/20"
-                            : isInScale
-                              ? "border-[var(--color-brass)]/40 bg-[var(--color-brass)]/20 text-[var(--color-brass)] hover:bg-[var(--color-brass)]/30"
-                              : "border-white/10 bg-white/5 text-[var(--color-sand-2)] hover:bg-white/10"
-                    } ${isHovered && !isActive && !isChordSelected ? "ring-1 ring-white/50" : ""}`}
-                    title={`${note} (${stringData.label} + ${fret})`}
-                  >
-                    <span className="absolute inset-0 flex items-center justify-center text-[10px] font-black">
-                      {note}
-                    </span>
-                  </button>
+                  <div key={fret} className="flex flex-1 items-center justify-center gap-1 py-0.5">
+                    {hasSingleDot ? <span className="h-1.5 w-1.5 rounded-full bg-white/30" /> : null}
+                    {fret === 12 ? (
+                      <>
+                        <span className="h-1.5 w-1.5 rounded-full bg-[var(--color-brass)]" />
+                        <span className="h-1.5 w-1.5 rounded-full bg-[var(--color-brass)]" />
+                      </>
+                    ) : null}
+                  </div>
                 );
               })}
             </div>
-          ))}
+
+            {/* Strings */}
+            {strings.map((stringData, stringIdx) => (
+              <div
+                key={stringData.label}
+                role="row"
+                aria-rowindex={stringIdx + 1}
+                className="flex items-center gap-1"
+              >
+                {/* String label */}
+                <div className="w-12 shrink-0 text-right text-xs font-black text-[var(--color-sand-2)]">
+                  {stringData.label}
+                </div>
+
+                {/* Frets */}
+                {Array.from({ length: fretCount }, (_, i) => {
+                  const fret = i + 1;
+                  const note = getNoteAtPosition(stringIdx, fret);
+                  const isInScale = isNoteInScale(note);
+                  const isRoot = isInScale && note === localRootNote;
+                  const isActive = activeString === stringIdx && activeFret === fret;
+                  const isHovered = hoveredCell?.string === stringIdx && hoveredCell.fret === fret;
+                  const isChordSelected = selectedChordNotes.get(stringIdx)?.fret === fret;
+                  const isFocused = focusedCell?.string === stringIdx && focusedCell.fret === fret;
+
+                  return (
+                    <button
+                      ref={(el) => {
+                        const row = cellRefs.current[stringIdx];
+                        if (row) row[fret] = el;
+                      }}
+                      id={`fret-cell-${stringIdx}-${fret}`}
+                      role="gridcell"
+                      tabIndex={-1}
+                      aria-selected={isActive || isChordSelected}
+                      aria-label={`${note}, ${stringData.label} string, fret ${fret}${isRoot ? ", root note" : isInScale ? ", in scale" : ""}`}
+                      onClick={() => handleNoteClick(stringIdx, fret)}
+                      onMouseEnter={() => handleNoteHover(stringIdx, fret, true)}
+                      onMouseLeave={() => handleNoteHover(stringIdx, fret, false)}
+                      onFocus={() => handleNoteHover(stringIdx, fret, true)}
+                      onBlur={() => handleNoteHover(stringIdx, fret, false)}
+                      className={`relative h-10 flex-1 rounded-sm border transition-all ${isChordSelected ? "border-[var(--color-copper)] bg-[var(--color-copper)] text-white shadow-md shadow-orange-500/30 ring-2 ring-[var(--color-copper)]" : isActive ? "border-[var(--color-mint)] bg-[var(--color-mint)] text-black shadow-lg shadow-emerald-500/30" : isRoot ? "border-[var(--color-copper)] bg-[var(--color-copper)]/35 text-white shadow-sm shadow-orange-500/20" : isInScale ? "border-[var(--color-brass)]/40 bg-[var(--color-brass)]/20 text-[var(--color-brass)] hover:bg-[var(--color-brass)]/30" : "border-white/10 bg-white/5 text-[var(--color-sand-2)] hover:bg-white/10"
+                        } ${isFocused && !isActive && !isChordSelected ? "ring-2 ring-white/80" : ""}`}
+                      title={`${note} (${stringData.label} + ${fret})`}
+                    >
+                      <span className="absolute inset-0 flex items-center justify-center text-[10px] font-black">
+                        {note}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
           </div>
         </div>
 
@@ -451,7 +530,7 @@ export function InteractiveFretboard({
             </>
           ) : (
             <span className="text-[var(--color-sand-2)]">
-              Click any fret to hear it. Enable Hover Play to audition scale shapes as you move across the neck.
+              Click any fret to hear it. Use the arrow keys to move the selection, then press Enter or Space to play. Enable Hover Play to audition scale shapes as you move across the neck.
             </span>
           )}
         </div>
@@ -482,11 +561,8 @@ export function InteractiveFretboard({
                 key={stringData.label}
                 type="button"
                 onClick={() => handleNoteClick(idx, 0)}
-                className={`glass-pill px-2.5 py-1 text-[10px] font-black transition ${
-                  isOpenSelected
-                    ? "border-[var(--color-copper)] bg-[var(--color-copper)] text-white shadow-sm ring-1 ring-[var(--color-copper)]"
-                    : "text-[var(--color-mint)] hover:bg-[var(--color-mint)] hover:text-black"
-                }`}
+                className={`glass-pill px-2.5 py-1 text-[10px] font-black transition ${isOpenSelected ? "border-[var(--color-copper)] bg-[var(--color-copper)] text-white shadow-sm ring-1 ring-[var(--color-copper)]" : "text-[var(--color-mint)] hover:bg-[var(--color-mint)] hover:text-black"
+                  }`}
               >
                 {stringData.label}: {stringData.note}
               </button>
