@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { AlphaTabWebPackPlugin } from "@coderline/alphatab-webpack";
 import withPWAInit from "@ducanh2912/next-pwa";
 
 const withPWA = withPWAInit({
@@ -43,6 +44,14 @@ const cspReportOnly = [
 const nextConfig: NextConfig = {
   /* config options here */
   turbopack: {},
+  webpack(config) {
+    config.plugins.push(
+      new AlphaTabWebPackPlugin({
+        assetOutputDir: "public/alphatab",
+      }),
+    );
+    return config;
+  },
   // libSQL ships native bindings plus dynamic requires; keep it out of the bundle.
   serverExternalPackages: ["@libsql/client", "@libsql/kysely-libsql", "kysely", "libsql"],
   async headers() {

@@ -19,6 +19,7 @@
 
 # production
 /build
+/public/alphatab/
 
 # misc
 .DS_Store

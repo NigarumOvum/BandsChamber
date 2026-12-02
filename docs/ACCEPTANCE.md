@@ -110,12 +110,17 @@
   Lyrics Library includes a line-by-line syllable guide and chord tag transposition;
   the Global Search dialog serves as an interactive Command Palette (`⌘K`) with
   shortcuts cheat sheet (`?`). (FR-093–FR-095)
+- **AlphaTab score workflow**: Import supported Guitar Pro, MusicXML, Capella,
+  or alphaTex scores up to 5 MB; all score tracks render; playback, cursor,
+  stop, and loop controls work; saving to a selected song persists the original
+  source and reloading that partiture reproduces the score. The existing grid
+  editor remains available and does not overwrite score partitures. (FR-097)
 
 ## MVP definition (agreed)
 
 **MVP = all currently implemented features, monetization free-first.**
 
-MVP is done when every FR-001–FR-095 passes with:
+MVP is done when every FR-001–FR-097 passes with:
 
 1. PayPal **sandbox or unconfigured** (paid buttons degrade gracefully to
    "not configured"); live payments are Phase 2.

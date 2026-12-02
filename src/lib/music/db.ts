@@ -1,5 +1,6 @@
 import { createClient } from "@libsql/client";
 
+import { ALPHATAB_SCORE_FORMAT, parseStoredAlphaTabScore } from "@/lib/music/alphatab-score";
 import type {
   MusicCollaboratorUser,
   MusicPartRecord,
@@ -1139,6 +1140,9 @@ export async function createSongPartiture(
     created_at: now,
     updated_at: now,
   };
+  if (row.format === ALPHATAB_SCORE_FORMAT && !parseStoredAlphaTabScore(row.content)) {
+    throw new Error("Invalid or oversized AlphaTab score");
+  }
 
   await db.execute({
     sql: `
@@ -1185,6 +1189,9 @@ export async function updateSongPartiture(partitureId: string, userId: string, i
     format: input.format === undefined ? ((row.format as string | null) ?? null) : normalizeText(input.format as string | null),
     updated_at: isoNow(),
   };
+  if (next.format === ALPHATAB_SCORE_FORMAT && !parseStoredAlphaTabScore(String(next.content ?? ""))) {
+    throw new Error("Invalid or oversized AlphaTab score");
+  }
 
   await db.execute({
     sql: `

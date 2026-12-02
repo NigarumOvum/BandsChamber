@@ -28,7 +28,9 @@
   cross-browser base/fallback (live-DOM bending is Chrome/Edge-only)
 - **Audio**: raw Web Audio (synth voices, Karplus-Strong plucks, metronome,
   MIDI scheduler) + optional real-sample engine (`src/lib/music/sample-engine.ts`,
-  files under `public/samples/`, CDN via `NEXT_PUBLIC_SAMPLE_BASE_URL`)
+  files under `public/samples/`, CDN via `NEXT_PUBLIC_SAMPLE_BASE_URL`) +
+  alphaTab score playback (`@coderline/alphatab`, worker/worklet assets emitted
+  under ignored `public/alphatab/`)
 - **AI prompts**: local Ollama (`OLLAMA_BASE_URL`, default `llama3.1:8b`);
   both env vars are optional and not stored on Vercel (production falls back
   to the localhost defaults unless a remote server is configured)
@@ -73,7 +75,9 @@ start (`migrateLegacyAuthData`, idempotent) and can also be migrated with
 
 **Music** (`src/lib/music/db.ts`): `songs` (+ `user_id`, `project_slug`, full
 metadata), `song_sections` / `song_layers` (name/text/JSON per song),
-`song_partitures` (instrument × slot × format), `music_task_template`
+`song_partitures` (instrument × slot × format; AlphaTab imports use
+`alphatab-score-v1` with validated JSON/base64 file content and no schema
+migration), `music_task_template`
 (prompt templates), `projects` + `project_members` (owner/editor/viewer).
 
 **Membership** (`src/lib/membership.ts`): `membership_plans` (seeded Free /
@@ -152,6 +156,11 @@ Pro $9.99 mo / Lifetime $149), `membership_subscriptions`
   placed in the final section, and automatic loading of the most recent saved
   composition partiture on song selection. Track mixing includes Mute, Solo,
   Volume sliders, duplicate, ±12 st octave transpose, and Standard MIDI (.mid) export.
+  The AlphaTab score viewer in the same workspace imports Guitar Pro, MusicXML,
+  Capella, and alphaTex files up to 5 MB, renders all score tracks, and provides
+  synchronized playback/cursor and looping. Imported source files can be saved
+  as song partitures and auto-loaded later; the existing grid editor remains
+  separate. `src/lib/music/alphatab-score.ts` validates and encodes this format.
 - **Composition UX & Theory Bridge** (2026-11-28): Chord progressions can be sent
   directly to the Tab Studio grid; the Interactive Fretboard includes a Chord Finder
   with reverse chord recognition and strumming; the Lyrics Library features line-by-line
@@ -194,6 +203,7 @@ Pro $9.99 mo / Lifetime $149), `membership_subscriptions`
   `music/*` (domain libs), `i18n/*`, `persist.ts`, `membership*.ts`
 - `src/lib/music/` domain libs:
   - **Core**: `notes.ts`, `pitch.ts`, `tunings.ts`, `tab-grid.ts`, `partitures.ts`,
+    `alphatab-score.ts`,
     `progression-presets.ts` (42 presets across 9 categories), `midi-parser.ts`,
     `midi-playback.ts`, `metronome-sound.ts`, `instrument-synth.ts`, `keyboard-synth.ts`,
     `sample-engine.ts`
@@ -216,6 +226,7 @@ Pro $9.99 mo / Lifetime $149), `membership_subscriptions`
     DAW/drum components)
   - **Types**: `types.ts` — `ScaleType` union (21 scales), `SCALE_TYPES` constant
 - `src/components/music/` — feature clients (toolkit, studio, daw, tabs…) +
+  `alphatab-score-viewer.tsx` (client-only AlphaTab rendering/playback) +
   **new components** (2026-11-21): `circle-of-fifths.tsx`, `practice-mode.tsx`,
   `drum-pattern-editor.tsx`, `bass-line-generator.tsx`, `melody-generator.tsx`,
   `progression-export.tsx`, `piano-roll-editor.tsx` (MIDI note creation with
