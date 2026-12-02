@@ -53,6 +53,11 @@ import {
 import { parseMidiFile, type MidiTrackData, type ParsedMidi } from "@/lib/music/midi-parser";
 import { exportTabToMidiBlob } from "@/lib/music/tab-midi-export";
 import {
+  DEFAULT_TAB_NOTES,
+  tabNotesToAlphaTex,
+  tabTitleToAlphaTexFileName,
+} from "@/lib/music/tab-notes";
+import {
   BASS_TUNINGS,
   GUITAR_TUNINGS,
   type TuningPreset,
@@ -141,11 +146,6 @@ const TIME_SIGNATURES: TimeSignature[] = [
 
 const INSTRUMENT_TYPES: InstrumentType[] = ["Steel", "Nylon", "Bass", "Overdrive"];
 const FRETBOARD_COMPOSITION_FORMAT = "fretboard-grid-v1";
-const DEFAULT_ALPHATEX_SOURCE = String.raw`\title "Untitled Tab"
-.
-:4 0.6 1.6 3.6 0.5 2.5 3.5 0.4 2.4 |
-   3.4 0.3 2.3 0.2 1.2 3.2 0.1 1.1 |
-   3.1.1`;
 
 export type MultiTrackItem = {
   index: number;
@@ -400,7 +400,8 @@ function getChordShape(chord: string, bass: boolean) {
 export function TabStudioClient() {
   const { t } = useI18n();
   const { getAudioContext } = useAudio();
-  const { selectedSongId } = useProductionSong();
+  const { songs, selectedSongId } = useProductionSong();
+  const activeSongTitle = songs.find((song) => song.id === selectedSongId)?.title.trim() || "New Tab";
   const playingRef = useRef(false);
   const schedulerRef = useRef<number | null>(null);
   const gridViewportRef = useRef<HTMLDivElement>(null);
@@ -442,15 +443,16 @@ export function TabStudioClient() {
   const [metronome, setMetronome] = useState(false);
   const [savedPartitures, setSavedPartitures] = useState<MusicPartitureRecord[]>([]);
   const [activePartitureId, setActivePartitureId] = useState<string | null>(null);
-  const [compositionTitle, setCompositionTitle] = useState("Untitled Tab");
+  const [compositionTitle, setCompositionTitle] = useState("");
   const [activeContentKind, setActiveContentKind] = useState<"grid" | "score">("score");
   const [alphaTabScore, setAlphaTabScore] = useState<ActiveAlphaTabScore | null>(null);
   const [activeAlphaTabPartitureId, setActiveAlphaTabPartitureId] = useState<string | null>(null);
   const [alphaTabScoreLoaded, setAlphaTabScoreLoaded] = useState(false);
   const [alphaTabAsciiPreview, setAlphaTabAsciiPreview] = useState("");
-  const [alphaTexSource, setAlphaTexSource] = useState(DEFAULT_ALPHATEX_SOURCE);
-  const [renderedAlphaTexSource, setRenderedAlphaTexSource] = useState<string | null>(null);
-  const [isAlphaTexEditorOpen, setIsAlphaTexEditorOpen] = useState(true);
+  const [tabNotesSource, setTabNotesSource] = useState(DEFAULT_TAB_NOTES);
+  const [renderedTabNotesSource, setRenderedTabNotesSource] = useState<string | null>(null);
+  const [renderedTabNotesTitle, setRenderedTabNotesTitle] = useState<string | null>(null);
+  const [isTabNotesEditorOpen, setIsTabNotesEditorOpen] = useState(true);
   const handleAlphaTabLoadStateChange = useCallback((loaded: boolean) => {
     setAlphaTabScoreLoaded(loaded);
   }, []);
@@ -737,7 +739,10 @@ export function TabStudioClient() {
     changeFretboardTuning(activeFretboard.id, nextTuningId);
   }
 
-  const alphaTexNeedsRender = isAlphaTexEditorOpen && alphaTexSource !== renderedAlphaTexSource;
+  const tabNotesNeedRender =
+    isTabNotesEditorOpen &&
+    (tabNotesSource !== renderedTabNotesSource ||
+      (compositionTitle.trim() || activeSongTitle) !== renderedTabNotesTitle);
   const asciiPreview = useMemo(() => {
     if (activeContentKind === "score") {
       return alphaTabAsciiPreview || t("tab.scoreAsciiPending");
@@ -958,11 +963,12 @@ export function TabStudioClient() {
       setAlphaTabScore(null);
       setAlphaTabScoreLoaded(false);
       setAlphaTabAsciiPreview("");
-      setAlphaTexSource(DEFAULT_ALPHATEX_SOURCE);
-      setRenderedAlphaTexSource(null);
-      setIsAlphaTexEditorOpen(true);
+      setTabNotesSource(DEFAULT_TAB_NOTES);
+      setRenderedTabNotesSource(null);
+      setRenderedTabNotesTitle(null);
+      setIsTabNotesEditorOpen(true);
       setActiveContentKind("score");
-      setCompositionTitle("Untitled Tab");
+      setCompositionTitle(activeSongTitle);
       autoLoadedSongIdRef.current = null;
       return;
     }
@@ -973,11 +979,12 @@ export function TabStudioClient() {
     setAlphaTabScore(null);
     setAlphaTabScoreLoaded(false);
     setAlphaTabAsciiPreview("");
-    setAlphaTexSource(DEFAULT_ALPHATEX_SOURCE);
-    setRenderedAlphaTexSource(null);
-    setIsAlphaTexEditorOpen(true);
+    setTabNotesSource(DEFAULT_TAB_NOTES);
+    setRenderedTabNotesSource(null);
+    setRenderedTabNotesTitle(null);
+    setIsTabNotesEditorOpen(true);
     setActiveContentKind("score");
-    setCompositionTitle("Untitled Tab");
+    setCompositionTitle(activeSongTitle);
     setLoadingPartitures(true);
     void fetchPartitures(selectedSongId)
       .then((payload) => {
@@ -1008,7 +1015,7 @@ export function TabStudioClient() {
     return () => {
       cancelled = true;
     };
-  }, [selectedSongId]);
+  }, [selectedSongId, activeSongTitle]);
 
   useEffect(() => {
     const raw = readStoredRaw(draftKey);
@@ -1267,11 +1274,10 @@ export function TabStudioClient() {
       });
       setAlphaTabScoreLoaded(false);
       setAlphaTabAsciiPreview("");
-      const isAlphaTex = score.fileName.toLowerCase().endsWith(".atex");
-      const source = isAlphaTex ? new TextDecoder().decode(score.bytes) : DEFAULT_ALPHATEX_SOURCE;
-      setIsAlphaTexEditorOpen(isAlphaTex);
-      setAlphaTexSource(source);
-      setRenderedAlphaTexSource(isAlphaTex ? source : null);
+      setIsTabNotesEditorOpen(false);
+      setTabNotesSource(DEFAULT_TAB_NOTES);
+      setRenderedTabNotesSource(null);
+      setRenderedTabNotesTitle(null);
       setActiveAlphaTabPartitureId(partiture.id);
       setActivePartitureId(partiture.id);
       setCompositionTitle(partiture.title);
@@ -1480,11 +1486,10 @@ export function TabStudioClient() {
       });
       setAlphaTabScoreLoaded(false);
       setAlphaTabAsciiPreview("");
-      const isAlphaTex = file.name.toLowerCase().endsWith(".atex");
-      const source = isAlphaTex ? new TextDecoder().decode(bytes) : DEFAULT_ALPHATEX_SOURCE;
-      setIsAlphaTexEditorOpen(isAlphaTex);
-      setAlphaTexSource(source);
-      setRenderedAlphaTexSource(isAlphaTex ? source : null);
+      setIsTabNotesEditorOpen(false);
+      setTabNotesSource(DEFAULT_TAB_NOTES);
+      setRenderedTabNotesSource(null);
+      setRenderedTabNotesTitle(null);
       setActiveContentKind("score");
       setActiveAlphaTabPartitureId(null);
       setActivePartitureId(null);
@@ -1502,41 +1507,43 @@ export function TabStudioClient() {
     }
   }
 
-  function startAlphaTexTab() {
+  function startNewTab() {
     setAlphaTabScore(null);
     setAlphaTabScoreLoaded(false);
     setAlphaTabAsciiPreview("");
     setActiveAlphaTabPartitureId(null);
     setActivePartitureId(null);
     setActiveContentKind("score");
-    setAlphaTexSource(DEFAULT_ALPHATEX_SOURCE);
-    setRenderedAlphaTexSource(null);
-    setIsAlphaTexEditorOpen(true);
-    setCompositionTitle("Untitled Tab");
+    setTabNotesSource(DEFAULT_TAB_NOTES);
+    setRenderedTabNotesSource(null);
+    setRenderedTabNotesTitle(null);
+    setIsTabNotesEditorOpen(true);
+    setCompositionTitle(activeSongTitle);
   }
 
-  function renderAlphaTex() {
-    if (!alphaTexSource.trim()) {
-      toast.error(t("tab.scoreAlphaTexEmpty"));
+  function renderTabNotes() {
+    if (!tabNotesSource.trim()) {
+      toast.error(t("tab.scoreNotesEmpty"));
       return;
     }
 
     try {
-      const fileName = alphaTabScore?.fileName.toLowerCase().endsWith(".atex")
-        ? alphaTabScore.fileName
-        : "untitled.atex";
+      const title = compositionTitle.trim() || activeSongTitle;
+      const alphaTexSource = tabNotesToAlphaTex(tabNotesSource, title);
+      const fileName = tabTitleToAlphaTexFileName(title);
       const bytes = new TextEncoder().encode(alphaTexSource);
       const content = encodeAlphaTabScore(fileName, bytes);
       setAlphaTabScore({ fileName, bytes, content, key: crypto.randomUUID() });
       setAlphaTabScoreLoaded(false);
       setAlphaTabAsciiPreview("");
-      setRenderedAlphaTexSource(alphaTexSource);
+      setRenderedTabNotesSource(tabNotesSource);
+      setRenderedTabNotesTitle(title);
       setActiveContentKind("score");
       setActivePartitureId(activeAlphaTabPartitureId);
-      setIsAlphaTexEditorOpen(true);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "";
-      toast.error(`${t("tab.scoreLoadError")}: ${message}`);
+      setIsTabNotesEditorOpen(true);
+      setCompositionTitle(title);
+    } catch {
+      toast.error(t("tab.scoreNotesInvalid"));
     }
   }
 
@@ -1606,7 +1613,7 @@ export function TabStudioClient() {
             .filter((partiture) => partiture.instrument === "score")
             .map((partiture) => partiture.slot),
         ) + 1;
-    const title = compositionTitle.trim() || currentPartiture?.title || alphaTabScore.fileName.slice(0, 100);
+    const title = compositionTitle.trim() || currentPartiture?.title || activeSongTitle;
 
     setSavingComposition(true);
     try {
@@ -1767,7 +1774,7 @@ export function TabStudioClient() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="eyebrow">{t("tab.scoreViewer")}</div>
-            <p className="mt-1 text-xs text-[var(--color-sand-2)]">{t("tab.scoreAlphaTexHint")}</p>
+            <p className="mt-1 text-xs text-[var(--color-sand-2)]">{t("tab.scoreTabNotesHint")}</p>
             <p className="mt-1 text-[10px] text-[var(--color-sand-2)]">{t("tab.scoreFormats")}</p>
           </div>
           <input
@@ -1781,11 +1788,11 @@ export function TabStudioClient() {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={startAlphaTexTab}
+              onClick={startNewTab}
               className="glass-pill px-3 py-2 text-xs font-bold"
             >
               <Plus className="mr-1 inline h-3.5 w-3.5" />
-              {t("tab.scoreNewAlphaTex")}
+              {t("tab.scoreNewTab")}
             </button>
             <button
               type="button"
@@ -1814,7 +1821,11 @@ export function TabStudioClient() {
                   setActiveContentKind("score");
                   setActivePartitureId(activeAlphaTabPartitureId);
                   const savedScore = savedPartitures.find((partiture) => partiture.id === activeAlphaTabPartitureId);
-                  setCompositionTitle(savedScore?.title ?? alphaTabScore?.fileName.replace(/\.[^.]+$/, "").slice(0, 100) ?? "");
+                  setCompositionTitle(
+                    savedScore?.title ??
+                      alphaTabScore?.fileName.replace(/\.[^.]+$/, "").slice(0, 100) ??
+                      activeSongTitle,
+                  );
                 }}
                 className="glass-pill px-3 py-2 text-xs font-bold"
               >
@@ -1823,30 +1834,30 @@ export function TabStudioClient() {
             )}
           </div>
         </div>
-        {activeContentKind === "score" && isAlphaTexEditorOpen && (
+        {activeContentKind === "score" && isTabNotesEditorOpen && (
           <div className="space-y-3 border-t border-white/10 pt-3">
             <div>
-              <div className="eyebrow">{t("tab.scoreAlphaTexEditor")}</div>
-              <p className="mt-1 text-xs text-[var(--color-sand-2)]">{t("tab.scoreAlphaTexHelp")}</p>
+              <div className="eyebrow">{t("tab.scoreTabNotesTitle")}</div>
+              <p className="mt-1 text-xs text-[var(--color-sand-2)]">{t("tab.scoreTabNotesHelp")}</p>
             </div>
             <textarea
-              value={alphaTexSource}
-              onChange={(event) => setAlphaTexSource(event.target.value)}
-              rows={9}
+              value={tabNotesSource}
+              onChange={(event) => setTabNotesSource(event.target.value)}
+              rows={5}
               spellCheck={false}
               className="field w-full resize-y font-mono text-xs leading-5"
-              aria-label={t("tab.scoreAlphaTexEditor")}
+              aria-label={t("tab.scoreTabNotesTitle")}
             />
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={renderAlphaTex}
-                disabled={!alphaTexSource.trim()}
+                onClick={renderTabNotes}
+                disabled={!tabNotesSource.trim()}
                 className="glass-pill px-3 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {t("tab.scoreRender")}
               </button>
-              {alphaTexNeedsRender && (
+              {tabNotesNeedRender && (
                 <span className="text-xs text-[var(--color-brass)]">{t("tab.scoreRenderPending")}</span>
               )}
             </div>
@@ -1897,7 +1908,7 @@ export function TabStudioClient() {
                 savingComposition ||
                 !alphaTabScore ||
                 !alphaTabScoreLoaded ||
-                alphaTexNeedsRender
+                tabNotesNeedRender
               }
               className="glass-pill px-3 py-2 text-[10px] font-black uppercase tracking-widest disabled:cursor-not-allowed disabled:opacity-50"
               title={selectedSongId ? "Save this score to the active song" : "Select a song to save this score"}

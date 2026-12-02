@@ -149,14 +149,15 @@ Pro $9.99 mo / Lifetime $149), `membership_subscriptions`
   band/project badge in its band color; the navbar brand uses the PWA app icon.
 - **DAW**: MIDI import → layers (gain/pan/mute/solo) → tempo-ratio playback →
   note edit/quantize → JSON manifest export.
-- **Tabs**: the AlphaTex editor is the primary creation flow, alongside imports
-  of Guitar Pro, MusicXML, Capella, and alphaTex files up to 5 MB. AlphaTab
-  renders all tracks with synchronized playback/cursor and looping; the ASCII
-  preview/export is derived from score string/fret positions. Validated source
-  files save as song partitures, and the latest AlphaTab score auto-loads with
-  its song. The legacy grid remains separate for existing grid partitures and
-  MIDI/ASCII workflows; it supports multi-fretboard tracks, step playback, and
-  track mixing. `src/lib/music/alphatab-score.ts` validates and encodes scores.
+- **Tabs**: compact fret.string notes (`0.6` means open sixth string, `|`
+  separates bars) are converted to AlphaTex and rendered as tablature in
+  AlphaTab. New tab titles and `.atex` filenames default to the selected song;
+  imports of Guitar Pro, MusicXML, Capella, and alphaTex files up to 5 MB are
+  also supported. Playback/cursor/looping, score-derived ASCII preview/export,
+  and song partiture persistence use the AlphaTab score model. The latest score
+  auto-loads with its song. The legacy grid remains separate for existing
+  partitures and MIDI/ASCII workflows. `src/lib/music/alphatab-score.ts`
+  validates and encodes scores.
 - **Composition UX & Theory Bridge** (2026-11-28): Chord progressions can be sent
   directly to the Tab Studio grid; the Interactive Fretboard includes a Chord Finder
   with reverse chord recognition and strumming; the Lyrics Library features line-by-line
