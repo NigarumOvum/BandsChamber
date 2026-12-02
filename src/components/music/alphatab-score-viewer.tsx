@@ -4,14 +4,21 @@ import { useEffect, useRef, useState } from "react";
 import { AlphaTabApi, synth } from "@coderline/alphatab";
 
 import { useI18n } from "@/components/language-provider";
+import { alphaTabScoreToAscii } from "@/lib/music/alphatab-ascii";
 
 type AlphaTabScoreViewerProps = {
   fileName: string;
   bytes: Uint8Array;
   onLoadStateChange: (loaded: boolean) => void;
+  onAsciiChange: (ascii: string) => void;
 };
 
-export function AlphaTabScoreViewer({ fileName, bytes, onLoadStateChange }: AlphaTabScoreViewerProps) {
+export function AlphaTabScoreViewer({
+  fileName,
+  bytes,
+  onLoadStateChange,
+  onAsciiChange,
+}: AlphaTabScoreViewerProps) {
   const { t } = useI18n();
   const hostRef = useRef<HTMLDivElement>(null);
   const apiRef = useRef<AlphaTabApi | null>(null);
@@ -47,6 +54,7 @@ export function AlphaTabScoreViewer({ fileName, bytes, onLoadStateChange }: Alph
       setTrackCount(score.tracks.length);
       setScoreLoaded(true);
       onLoadStateChange(true);
+      onAsciiChange(alphaTabScoreToAscii(score));
     });
     api.playerReady.on(() => {
       if (!disposed) setPlayerReady(true);
@@ -60,7 +68,9 @@ export function AlphaTabScoreViewer({ fileName, bytes, onLoadStateChange }: Alph
       if (!hasLoadedScore) onLoadStateChange(false);
     });
 
-    if (!api.load(bytes)) {
+    if (fileName.toLowerCase().endsWith(".atex")) {
+      api.tex(new TextDecoder().decode(bytes));
+    } else if (!api.load(bytes)) {
       setError(t("tab.scoreLoadError"));
       onLoadStateChange(false);
     }
@@ -70,7 +80,7 @@ export function AlphaTabScoreViewer({ fileName, bytes, onLoadStateChange }: Alph
       api.destroy();
       apiRef.current = null;
     };
-  }, [bytes, onLoadStateChange, t]);
+  }, [bytes, fileName, onAsciiChange, onLoadStateChange, t]);
 
   return (
     <div className="space-y-3">

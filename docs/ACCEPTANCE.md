@@ -110,11 +110,13 @@
   Lyrics Library includes a line-by-line syllable guide and chord tag transposition;
   the Global Search dialog serves as an interactive Command Palette (`⌘K`) with
   shortcuts cheat sheet (`?`). (FR-093–FR-095)
-- **AlphaTab score workflow**: Import supported Guitar Pro, MusicXML, Capella,
-  or alphaTex scores up to 5 MB; all score tracks render; playback, cursor,
-  stop, and loop controls work; saving to a selected song persists the original
-  source and reloading that partiture reproduces the score. The existing grid
-  editor remains available and does not overwrite score partitures. (FR-097)
+- **AlphaTab score workflow**: Create a tab in the AlphaTex editor or import
+  supported Guitar Pro, MusicXML, Capella, or alphaTex scores up to 5 MB; all
+  score tracks render; playback, cursor, stop, and loop controls work. The ASCII
+  Tab Output reflects score string/fret positions and can be copied or exported.
+  Saving to a selected song persists the source and reloading reproduces the
+  score. The legacy grid remains separate and does not overwrite score
+  partitures. (FR-097)
 
 ## MVP definition (agreed)
 

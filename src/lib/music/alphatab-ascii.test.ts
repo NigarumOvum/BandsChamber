@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+
+import { alphaTabScoreToAscii } from "@/lib/music/alphatab-ascii";
+
+describe("AlphaTab ASCII preview", () => {
+  it("renders track strings, frets, rests, and bar boundaries", () => {
+    const score = {
+      title: "Practice",
+      tempo: 100,
+      tracks: [
+        {
+          name: "Guitar",
+          staves: [
+            {
+              tuning: [64, 59],
+              bars: [
+                {
+                  voices: [
+                    {
+                      beats: [
+                        { notes: [{ isStringed: true, isDead: false, string: 2, fret: 3 }] },
+                        { notes: [] },
+                        { notes: [{ isStringed: true, isDead: false, string: 1, fret: 0 }] },
+                      ],
+                    },
+                  ],
+                },
+                {
+                  voices: [
+                    {
+                      beats: [
+                        {
+                          notes: [
+                            { isStringed: true, isDead: false, string: 2, fret: 4 },
+                            { isStringed: true, isDead: true, string: 1, fret: 0 },
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    expect(alphaTabScoreToAscii(score)).toBe(
+      [
+        "Tab Preview · AlphaTab",
+        "Practice",
+        "Tempo: 100 BPM",
+        "",
+        "Guitar",
+        "E  |3----|4|",
+        "B  |----0|x|",
+        "",
+      ].join("\n"),
+    );
+  });
+});

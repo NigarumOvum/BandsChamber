@@ -322,12 +322,13 @@
   (`-1 st` / `+1 st`) across all bracketed chord tags. The global command palette
   (`⌘K` / `Ctrl+K`) features quick workspace navigation, tool shortcuts, and
   a keyboard shortcuts cheat sheet modal (`?`).
-- FR-097 Tab Studio provides an AlphaTab score viewer for Guitar Pro, MusicXML,
-  Capella, and alphaTex files up to 5 MB. It renders all tracks, supports
-  synchronized playback, cursor, and looping, and saves the original score file
-  as a validated song partiture that reloads with the selected song. The
-  existing fretboard-grid editor and its partiture format remain supported.
-  (2026-12-01)
+- FR-097 Tab Studio uses an AlphaTex text editor as the primary tab-creation
+  flow and imports Guitar Pro, MusicXML, Capella, and alphaTex files up to 5 MB.
+  AlphaTab renders all tracks with synchronized playback, cursor, and looping;
+  its string/fret positions drive the ASCII Tab Output, which can be copied or
+  exported. The source is saved as a validated song partiture and reloads with
+  the selected song. The legacy fretboard grid remains available separately
+  for existing grid partitures and MIDI/ASCII workflows. (2026-12-01)
 
 ## Non-functional requirements
 
