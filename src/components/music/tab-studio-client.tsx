@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } f
 import { AnimatePresence, motion } from "framer-motion";
 import dynamic from "next/dynamic";
 import {
-  Activity,
   ClipboardCopy,
   ClipboardPaste,
   Copy,
@@ -85,15 +84,6 @@ const AlphaTabScoreViewer = dynamic(
   () => import("@/components/music/alphatab-score-viewer").then((module) => module.AlphaTabScoreViewer),
   { ssr: false },
 );
-const MetronomeCard = dynamic(
-  () => import("@/components/music/metronome-card").then((module) => module.MetronomeCard),
-  { ssr: false },
-);
-const TunerCard = dynamic(
-  () => import("@/components/music/tuner-client").then((module) => module.TunerCard),
-  { ssr: false },
-);
-
 type InstrumentType = "Steel" | "Nylon" | "Bass" | "Overdrive";
 
 const TAB_DRAFT_KEY = "tab_studio_draft_v1";
@@ -504,7 +494,6 @@ export function TabStudioClient() {
   const [savingComposition, setSavingComposition] = useState(false);
   const [pastedAscii, setPastedAscii] = useState("");
   const [isAsciiPreviewOpen, setIsAsciiPreviewOpen] = useState(false);
-  const [activeStudioUtility, setActiveStudioUtility] = useState<"metronome" | "tuner" | null>(null);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
   const [isExportingWav, setIsExportingWav] = useState(false);
   const [gridViewportWidth, setGridViewportWidth] = useState(0);
@@ -890,17 +879,6 @@ export function TabStudioClient() {
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [isAsciiPreviewOpen]);
-
-  useEffect(() => {
-    if (!activeStudioUtility) return;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setActiveStudioUtility(null);
-    };
-
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [activeStudioUtility]);
 
   // Keep the playhead in view while playing or when jumping with the keyboard.
   useEffect(() => {
@@ -2150,10 +2128,52 @@ export function TabStudioClient() {
     <div className="space-y-4 animate-fade-up">
       <GlassSurface className="panel glass-shine space-y-3 rounded-[1.75rem] p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="eyebrow">{t("tab.scoreViewer")}</div>
-            <p className="mt-1 text-xs text-[var(--color-sand-2)]">{t("tab.scoreTabNotesHint")}</p>
-            <p className="mt-1 text-[10px] text-[var(--color-sand-2)]">{t("tab.scoreFormats")}</p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+            <div>
+              <div className="eyebrow">{t("tab.scoreViewer")}</div>
+              <p className="mt-1 text-xs text-[var(--color-sand-2)]">{t("tab.scoreTabNotesHint")}</p>
+              <p className="mt-1 text-[10px] text-[var(--color-sand-2)]">{t("tab.scoreFormats")}</p>
+            </div>
+            {activeContentKind === "score" && isTabNotesEditorOpen && (
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-2 rounded-xl border border-white/10 px-2 py-1 text-xs">
+                  <span>{bpm} {t("tab.scoreBpm")}</span>
+                  <input
+                    type="range"
+                    min={20}
+                    max={300}
+                    step={1}
+                    value={bpm}
+                    onChange={(event) => setBpm(Number(event.target.value))}
+                    className="w-24 accent-[var(--color-brass)]"
+                    aria-label={t("tab.scoreBpm")}
+                  />
+                </label>
+                <label className="flex items-center gap-2 rounded-xl border border-white/10 px-2 py-1 text-xs">
+                  <span>{t("tab.scoreTimeSignature")}</span>
+                  <select
+                    value={`${timeSignature.numerator}/${timeSignature.denominator}`}
+                    onChange={(event) => {
+                      const next = TIME_SIGNATURES.find(
+                        (signature) => `${signature.numerator}/${signature.denominator}` === event.target.value,
+                      );
+                      if (next) changeVisualTabTimeSignature(next);
+                    }}
+                    className="field py-1 text-xs font-bold"
+                    aria-label={t("tab.scoreTimeSignature")}
+                  >
+                    {TIME_SIGNATURES.map((signature) => (
+                      <option
+                        key={`${signature.numerator}/${signature.denominator}`}
+                        value={`${signature.numerator}/${signature.denominator}`}
+                      >
+                        {signature.numerator}/{signature.denominator}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
           </div>
           <input
             ref={scoreFileInputRef}
@@ -2291,8 +2311,12 @@ export function TabStudioClient() {
               type="button"
               onClick={startNewTab}
               className="glass-pill px-3 py-2 text-xs font-bold"
+              style={{ borderColor: "var(--studio-project-accent, var(--color-border))" }}
             >
-              <Plus className="mr-1 inline h-3.5 w-3.5" />
+              <Plus
+                className="mr-1 inline h-3.5 w-3.5"
+                style={{ color: "var(--studio-project-accent, var(--color-studio-accent-text))" }}
+              />
               {t("tab.scoreNewTab")}
             </button>
             {activeContentKind === "score" && alphaTabScore && (
@@ -2309,68 +2333,13 @@ export function TabStudioClient() {
                 {alphaTabPlaybackActions?.isPlaying ? t("common.stop") : t("tab.scorePlay")}
               </button>
             )}
-            {activeContentKind === "score" && isTabNotesEditorOpen && (
-              <>
-                <label className="flex items-center gap-2 rounded-xl border border-white/10 px-2 py-1 text-xs">
-                  <span>{bpm} {t("tab.scoreBpm")}</span>
-                  <input
-                    type="range"
-                    min={20}
-                    max={300}
-                    step={1}
-                    value={bpm}
-                    onChange={(event) => setBpm(Number(event.target.value))}
-                    className="w-24 accent-[var(--color-brass)]"
-                    aria-label={t("tab.scoreBpm")}
-                  />
-                </label>
-                <label className="flex items-center gap-2 rounded-xl border border-white/10 px-2 py-1 text-xs">
-                  <span>{t("tab.scoreTimeSignature")}</span>
-                  <select
-                    value={`${timeSignature.numerator}/${timeSignature.denominator}`}
-                    onChange={(event) => {
-                      const next = TIME_SIGNATURES.find(
-                        (signature) => `${signature.numerator}/${signature.denominator}` === event.target.value,
-                      );
-                      if (next) changeVisualTabTimeSignature(next);
-                    }}
-                    className="field py-1 text-xs font-bold"
-                    aria-label={t("tab.scoreTimeSignature")}
-                  >
-                    {TIME_SIGNATURES.map((signature) => (
-                      <option
-                        key={`${signature.numerator}/${signature.denominator}`}
-                        value={`${signature.numerator}/${signature.denominator}`}
-                      >
-                        {signature.numerator}/{signature.denominator}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </>
-            )}
-            <button
-              type="button"
-              onClick={() => setActiveStudioUtility("metronome")}
-              className="glass-pill px-3 py-2 text-xs font-bold"
-              aria-haspopup="dialog"
-            >
-              <Timer className="mr-1 inline h-3.5 w-3.5" />
-              {t("tab.scoreMetronomeTool")}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveStudioUtility("tuner")}
-              className="glass-pill px-3 py-2 text-xs font-bold"
-              aria-haspopup="dialog"
-            >
-              <Activity className="mr-1 inline h-3.5 w-3.5" />
-              {t("tab.scoreTunerTool")}
-            </button>
           </div>
         </div>
         {activeContentKind === "score" && isTabNotesEditorOpen && (
-          <div className="space-y-3 border-t border-[var(--color-border)] pt-3">
+          <div
+            className="space-y-3 border-t border-[var(--color-border)] pt-3"
+            style={{ borderColor: "var(--studio-project-accent, var(--color-border))" }}
+          >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-[220px] flex-1">
                 <div className="eyebrow">{t("tab.scoreVisualInput")}</div>
@@ -3434,38 +3403,6 @@ export function TabStudioClient() {
                   </button>
                 </div>
               )}
-            </GlassSurface>
-          </div>
-        </div>
-      )}
-      {activeStudioUtility && (
-        <div
-          className="fixed inset-0 z-[110] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setActiveStudioUtility(null);
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="studio-utility-title"
-            className="w-full max-w-4xl"
-          >
-            <GlassSurface className="panel glass-shine max-h-[90vh] overflow-y-auto rounded-[1.75rem] p-5">
-              <div className="mb-4 flex items-start justify-between gap-4">
-                <h2 id="studio-utility-title" className="text-lg font-black">
-                  {activeStudioUtility === "metronome" ? t("metro.title") : t("tuner.title")}
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setActiveStudioUtility(null)}
-                  className="glass-pill flex h-10 w-10 shrink-0 items-center justify-center"
-                  aria-label={t("common.close")}
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-              {activeStudioUtility === "metronome" ? <MetronomeCard /> : <TunerCard />}
             </GlassSurface>
           </div>
         </div>

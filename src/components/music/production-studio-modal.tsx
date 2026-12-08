@@ -1,14 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, Suspense, useMemo, useCallback } from "react";
+import { useEffect, useRef, useState, Suspense, useMemo, useCallback, type CSSProperties } from "react";
 import dynamic from "next/dynamic";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   X,
   Mic2,
   Music2,
-  Maximize2,
-  Minimize2,
   Disc3,
   Layers,
   Columns,
@@ -66,7 +64,7 @@ export function ProductionStudioModal({
   const resolvedInitialTab = allowedTabIds.has(initialTab) ? initialTab : fallbackTab;
   const [activeTab, setActiveTab] = useState<string>(resolvedInitialTab);
   const [secondaryTab, setSecondaryTab] = useState<string | null>(null);
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(true);
   const [isSplitView, setIsSplitView] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
@@ -89,6 +87,7 @@ export function ProductionStudioModal({
     if (!isOpen) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setShowExitConfirm(false);
+    setIsFullscreen(true);
   }, [isOpen]);
 
   useEffect(() => {
@@ -197,6 +196,11 @@ export function ProductionStudioModal({
     if (!activeSong?.project_slug) return null;
     return projects.find((p) => p.slug === activeSong.project_slug) || null;
   }, [projects, activeSong]);
+  const activeProjectColor =
+    activeProject?.color && /^#[\da-f]{6}$/i.test(activeProject.color) ? activeProject.color : null;
+  const studioAccentStyle = activeProjectColor
+    ? ({ "--studio-project-accent": activeProjectColor, borderColor: activeProjectColor } as CSSProperties)
+    : undefined;
 
   const ActiveComponent = tabPanels[activeTab];
   const SecondaryComponent = secondaryTab ? tabPanels[secondaryTab] : null;
@@ -204,7 +208,7 @@ export function ProductionStudioModal({
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6">
+        <div className={`fixed inset-0 z-50 flex items-center justify-center ${isFullscreen ? "" : "p-2 sm:p-4 md:p-6"}`}>
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -218,8 +222,9 @@ export function ProductionStudioModal({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 15 }}
             transition={{ type: "spring", stiffness: 320, damping: 28 }}
-            className={`studio-modal-shell relative z-10 flex flex-col overflow-hidden rounded-[2rem] border border-[var(--color-border)] bg-[var(--color-modal-surface)] shadow-2xl transition-all duration-200 ${
-              isFullscreen ? "h-[98vh] w-[99vw] max-w-none rounded-2xl" : "h-[92vh] w-full max-w-7xl"
+            style={studioAccentStyle}
+            className={`studio-modal-shell relative z-10 flex flex-col overflow-hidden border border-[var(--color-border)] bg-[var(--color-modal-surface)] shadow-2xl transition-all duration-200 ${
+              isFullscreen ? "h-screen w-screen max-w-none rounded-none" : "h-[92vh] w-full max-w-7xl rounded-[2rem]"
             }`}
           >
             {/* Sticky Studio Header */}
@@ -322,7 +327,7 @@ export function ProductionStudioModal({
 
               </div>
 
-              {/* Actions: Split View, Fullscreen & Close */}
+              {/* Actions: Split View & Close */}
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -335,15 +340,6 @@ export function ProductionStudioModal({
                   }`}
                 >
                   <Columns className="h-4 w-4" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={toggleFullscreen}
-                  title={isFullscreen ? "Exit Fullscreen (⌘F)" : "Fullscreen Studio (⌘F)"}
-                  className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-sand-2)] transition hover:text-[var(--color-foreground)]"
-                >
-                  {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
                 </button>
 
                 <button

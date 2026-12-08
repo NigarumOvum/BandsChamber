@@ -429,8 +429,13 @@
 - FR-112 Studio Workspace exposes BPM and time-signature controls for visual
   tab input; changes are rendered into the score. Each bar can be named, with
   names stored as AlphaTex section labels. Score playback uses one toolbar
-  action that switches between Play and Stop. The workspace provides the
-  existing full-featured Metronome and Tuner through on-demand dialogs.
+  action that switches between Play and Stop. ~~The workspace provides the
+  existing full-featured Metronome and Tuner through on-demand dialogs.~~
+  (2026-12-08: standalone tools removed; score playback metronome controls remain.)
+- FR-113 Studio Workspace opens at fullscreen by default and has no fullscreen
+  button; Cmd/Ctrl+F can still toggle the view. With a selected band, valid hex
+  band color accents workspace borders and the New tab icon. BPM and
+  time-signature controls appear on the left side of the score toolbar.
 
 ## Non-functional requirements
 

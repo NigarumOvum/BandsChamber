@@ -201,9 +201,12 @@ schema initializer clears legacy raw payloads.
   starts with two bars, maps 16th-note positions to meter-aware bars, beats,
   and subdivisions, supports per-bar names as AlphaTex section labels, and
   updates the AlphaTab score when notes, BPM, or time signature change.
-  Studio toolbar playback is a single Play/Stop action, with the full
-  Metronome and Tuner available in on-demand dialogs; advanced AlphaTex
-  source also validates and re-renders automatically, reports source locations,
+  Studio toolbar playback is a single Play/Stop action; ~~standalone Metronome
+  and Tuner dialogs~~ removed (2026-12-08), while playback metronome controls
+  remain. The workspace opens fullscreen by default, uses selected-band color
+  on borders and the New tab icon, and places BPM/time-signature controls on
+  the left side of the score toolbar. Advanced AlphaTex source validates and
+  re-renders automatically, reports source locations,
   and inserts snippets at the caret. Toolbar actions appear in this order:
   Preview ASCII, Import score, Export, Save, New tab. Saving replaces the song's
   single AlphaTab score; legacy grid partitures remain loadable without a
