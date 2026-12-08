@@ -126,7 +126,9 @@
   MusicXML, Capella, or alphaTex scores up to 5 MB. Rendering shows the
   tablature in AlphaTab; the toolbar-triggered ASCII modal previews the
   generated output, including score rhythm and articulation details.
-  New tab titles and filenames default to the selected song title. Playback,
+  New tab titles and filenames default to the selected song title. Toolbar
+  actions appear in this order: Preview ASCII, Import score, Export, Save,
+  New tab. Playback,
   cursor, stop, seek, speed, metronome, count-in, selected-bar loops, and note
   audition work.   Track visibility/mute/solo/volume/pan/transpose and score
   layout/notation/zoom/spacing/scroll/print controls work, including Parchment,

@@ -336,9 +336,10 @@
   duration directives such as `:8`, with `|` separating bars. Rendering
   converts notes to AlphaTex and displays the tablature in AlphaTab; score
   positions drive rhythm- and articulation-aware ASCII output, available in a
-  toolbar-triggered preview modal. New tab titles and `.atex` filenames default
-  to the selected song title. The toolbar provides save and format-specific
-  export actions. Guitar Pro,
+  toolbar-triggered preview modal. Toolbar actions appear in this order:
+  Preview ASCII, Import score, Export, Save, New tab. New tab titles and
+  `.atex` filenames default to the selected song title. The toolbar provides
+  save and format-specific export actions. Guitar Pro,
   MusicXML, Capella, and alphaTex files up to 5 MB can also be imported.
   ~~A Legacy grid editor switch is exposed alongside AlphaTab.~~ (2026-12-07.)
   Advanced AlphaTex editing validates source and reports line/column parser

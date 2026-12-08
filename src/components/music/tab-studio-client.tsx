@@ -2083,43 +2083,15 @@ export function TabStudioClient() {
             aria-label={t("tab.scoreImport")}
           />
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={startNewTab}
-              className="glass-pill px-3 py-2 text-xs font-bold"
-            >
-              <Plus className="mr-1 inline h-3.5 w-3.5" />
-              {t("tab.scoreNewTab")}
-            </button>
-            <button
-              type="button"
-              onClick={() => scoreFileInputRef.current?.click()}
-              className="glass-pill px-3 py-2 text-xs font-bold"
-            >
-              <Music className="mr-1 inline h-3.5 w-3.5" />
-              {t("tab.scoreImport")}
-            </button>
             {activeContentKind === "score" && (
-              <>
-                <input
-                  value={compositionTitle}
-                  onChange={(event) => setCompositionTitle(event.target.value)}
-                  className="field min-w-36 max-w-56 flex-1 py-2 text-sm"
-                  maxLength={100}
-                  placeholder={t("tab.scoreTitlePlaceholder")}
-                  aria-label={t("tab.scoreTitlePlaceholder")}
-                />
-                <button
-                  type="button"
-                  onClick={() => void saveAlphaTabScore()}
-                  disabled={scoreSaveDisabled}
-                  className="glass-pill px-3 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
-                  title={selectedSongId ? t("tab.scoreSave") : t("tab.scoreSaveSelectSong")}
-                >
-                  <Save className="mr-1 inline h-3.5 w-3.5 text-[var(--color-brass)]" />
-                  {savingComposition ? t("tab.scoreSaving") : t("tab.scoreSave")}
-                </button>
-              </>
+              <input
+                value={compositionTitle}
+                onChange={(event) => setCompositionTitle(event.target.value)}
+                className="field min-w-36 max-w-56 flex-1 py-2 text-sm"
+                maxLength={100}
+                placeholder={t("tab.scoreTitlePlaceholder")}
+                aria-label={t("tab.scoreTitlePlaceholder")}
+              />
             )}
             <button
               type="button"
@@ -2129,6 +2101,14 @@ export function TabStudioClient() {
             >
               <Eye className="mr-1 inline h-3.5 w-3.5" />
               {t("tab.scorePreviewAscii")}
+            </button>
+            <button
+              type="button"
+              onClick={() => scoreFileInputRef.current?.click()}
+              className="glass-pill px-3 py-2 text-xs font-bold"
+            >
+              <Music className="mr-1 inline h-3.5 w-3.5" />
+              {t("tab.scoreImport")}
             </button>
             <div className="relative" ref={exportMenuRef}>
               <button
@@ -2224,6 +2204,26 @@ export function TabStudioClient() {
                 </div>
               )}
             </div>
+            {activeContentKind === "score" && (
+              <button
+                type="button"
+                onClick={() => void saveAlphaTabScore()}
+                disabled={scoreSaveDisabled}
+                className="glass-pill px-3 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
+                title={selectedSongId ? t("tab.scoreSave") : t("tab.scoreSaveSelectSong")}
+              >
+                <Save className="mr-1 inline h-3.5 w-3.5 text-[var(--color-brass)]" />
+                {savingComposition ? t("tab.scoreSaving") : t("tab.scoreSave")}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={startNewTab}
+              className="glass-pill px-3 py-2 text-xs font-bold"
+            >
+              <Plus className="mr-1 inline h-3.5 w-3.5" />
+              {t("tab.scoreNewTab")}
+            </button>
           </div>
         </div>
         {activeContentKind === "score" && isTabNotesEditorOpen && (

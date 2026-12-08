@@ -192,10 +192,10 @@ Pro $9.99 mo / Lifetime $149), `membership_subscriptions`
   16th-note steps grouped by bar, beat, and subdivision, with automatic
   debounced score rendering; advanced AlphaTex
   source also validates and re-renders automatically, reports source locations,
-  and inserts snippets at the caret. The toolbar provides one Save action, an
-  ASCII preview modal, and format-specific export actions. Saving replaces the
-  song's single AlphaTab score; legacy grid partitures remain loadable without
-  a saved-compositions history panel. The AlphaTab editor has no legacy-grid
+  and inserts snippets at the caret. Toolbar actions appear in this order:
+  Preview ASCII, Import score, Export, Save, New tab. Saving replaces the song's
+  single AlphaTab score; legacy grid partitures remain loadable without a
+  saved-compositions history panel. The AlphaTab editor has no legacy-grid
   toggle. Playback
   controls include track visibility/mixing/transpose, speed/volume, seek,
   metronome/count-in/triplet feel, bar-range looping, beat/note audition, MIDI
