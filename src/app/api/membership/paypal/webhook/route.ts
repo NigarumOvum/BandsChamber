@@ -1,11 +1,14 @@
 import { errorResponse, jsonResponse, parseJsonBody } from "@/lib/api";
 import {
+  ensureInitialSubscriptionPayment,
+  findPaymentByOrderId,
   findSubscriptionByOrderId,
   findSubscriptionByPaypalId,
   updatePaymentByOrderId,
   updateSubscription,
 } from "@/lib/membership";
 import { getPaypalWebhookEvent, verifyPaypalWebhookSignature } from "@/lib/membership-paypal";
+import { sendPurchaseEmails } from "@/lib/membership-purchase-email";
 import { enforceRateLimit } from "@/lib/rate-limit";
 
 type WebhookResource = {
@@ -60,6 +63,8 @@ export async function POST(request: Request) {
               resource.billing_info?.last_payment?.time ?? new Date().toISOString(),
             currentPeriodEnd: resource.billing_info?.next_billing_time ?? null,
           });
+          const purchase = await ensureInitialSubscriptionPayment(resource.id!);
+          if (purchase) await sendPurchaseEmails(purchase.id);
         }
         break;
       }
@@ -90,9 +95,10 @@ export async function POST(request: Request) {
             body.event_type === "PAYMENT.CAPTURE.COMPLETED"
               ? { status: "captured", paypalCaptureId: resource.id }
               : { status: "refunded" },
-            remote,
-          ).catch(() => undefined);
+          );
           if (body.event_type === "PAYMENT.CAPTURE.COMPLETED") {
+            const purchase = await findPaymentByOrderId(orderId);
+            if (purchase) await sendPurchaseEmails(purchase.id);
             const subscription = await findSubscriptionByOrderId(orderId);
             if (subscription && subscription.status === "pending") {
               await updateSubscription(subscription.id, {

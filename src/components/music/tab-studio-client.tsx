@@ -76,10 +76,21 @@ import {
   MAX_ALPHATAB_SCORE_BYTES,
 } from "@/lib/music/alphatab-score";
 import { alphaTabScorePreferencesKey } from "@/lib/music/alphatab-score-preferences";
-import type { AlphaTabScoreExportActions } from "@/components/music/alphatab-score-viewer";
+import type {
+  AlphaTabScoreExportActions,
+  AlphaTabScorePlaybackActions,
+} from "@/components/music/alphatab-score-viewer";
 
 const AlphaTabScoreViewer = dynamic(
   () => import("@/components/music/alphatab-score-viewer").then((module) => module.AlphaTabScoreViewer),
+  { ssr: false },
+);
+const MetronomeCard = dynamic(
+  () => import("@/components/music/metronome-card").then((module) => module.MetronomeCard),
+  { ssr: false },
+);
+const TunerCard = dynamic(
+  () => import("@/components/music/tuner-client").then((module) => module.TunerCard),
   { ssr: false },
 );
 
@@ -88,7 +99,7 @@ type InstrumentType = "Steel" | "Nylon" | "Bass" | "Overdrive";
 const TAB_DRAFT_KEY = "tab_studio_draft_v1";
 const VISUAL_TAB_STRINGS = ["e", "B", "G", "D", "A", "E"] as const;
 
-function createEmptyVisualTabGrid(stepCount = VISUAL_TAB_STEPS_PER_BAR) {
+function createEmptyVisualTabGrid(stepCount = VISUAL_TAB_STEPS_PER_BAR * 2) {
   return Array.from({ length: VISUAL_TAB_STRINGS.length }, () =>
     Array.from({ length: stepCount }, () => ""),
   );
@@ -451,6 +462,7 @@ export function TabStudioClient() {
   const [loopPlayback, setLoopPlayback] = useState(false);
   const [bpm, setBpm] = useState(120);
   const [timeSignature, setTimeSignature] = useState<TimeSignature>({ numerator: 4, denominator: 4 });
+  const timeSignatureRef = useRef(timeSignature);
   const [noteDivision, setNoteDivision] = useState<NoteDivision>(16);
   const [noteLength, setNoteLength] = useState(100);
   const [playhead, setPlayhead] = useState(-1);
@@ -461,10 +473,12 @@ export function TabStudioClient() {
   const [activeContentKind, setActiveContentKind] = useState<"grid" | "score">("score");
   const [alphaTabScore, setAlphaTabScore] = useState<ActiveAlphaTabScore | null>(null);
   const [alphaTabExportActions, setAlphaTabExportActions] = useState<AlphaTabScoreExportActions | null>(null);
+  const [alphaTabPlaybackActions, setAlphaTabPlaybackActions] = useState<AlphaTabScorePlaybackActions | null>(null);
   const [activeAlphaTabPartitureId, setActiveAlphaTabPartitureId] = useState<string | null>(null);
   const [alphaTabScoreLoaded, setAlphaTabScoreLoaded] = useState(false);
   const [alphaTabAsciiPreview, setAlphaTabAsciiPreview] = useState("");
   const [visualTabGrid, setVisualTabGrid] = useState<string[][]>(() => createEmptyVisualTabGrid());
+  const [visualTabBarNames, setVisualTabBarNames] = useState<string[]>(["", ""]);
   const [visualTabGridEdited, setVisualTabGridEdited] = useState(false);
   const [renderedTabNotesSource, setRenderedTabNotesSource] = useState<string | null>(null);
   const [renderedTabNotesTitle, setRenderedTabNotesTitle] = useState<string | null>(null);
@@ -484,9 +498,13 @@ export function TabStudioClient() {
   const handleAlphaTabExportActionsChange = useCallback((actions: AlphaTabScoreExportActions | null) => {
     setAlphaTabExportActions(actions);
   }, []);
+  const handleAlphaTabPlaybackActionsChange = useCallback((actions: AlphaTabScorePlaybackActions | null) => {
+    setAlphaTabPlaybackActions(actions);
+  }, []);
   const [savingComposition, setSavingComposition] = useState(false);
   const [pastedAscii, setPastedAscii] = useState("");
   const [isAsciiPreviewOpen, setIsAsciiPreviewOpen] = useState(false);
+  const [activeStudioUtility, setActiveStudioUtility] = useState<"metronome" | "tuner" | null>(null);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
   const [isExportingWav, setIsExportingWav] = useState(false);
   const [gridViewportWidth, setGridViewportWidth] = useState(0);
@@ -497,7 +515,16 @@ export function TabStudioClient() {
       : null,
     [alphaTabScore, userId],
   );
-  const tabNotesSource = useMemo(() => visualTabGridToNotes(visualTabGrid), [visualTabGrid]);
+  const visualTabStepsPerBar = stepsPerBar(timeSignature, 16);
+  const visualTabStepsPerBeat = stepsPerBeat(timeSignature, 16);
+  const tabNotesSource = useMemo(
+    () => visualTabGridToNotes(visualTabGrid, visualTabStepsPerBar),
+    [visualTabGrid, visualTabStepsPerBar],
+  );
+  const tabNotesRenderKey = useMemo(
+    () => JSON.stringify({ notes: tabNotesSource, bpm, timeSignature, barNames: visualTabBarNames }),
+    [bpm, tabNotesSource, timeSignature, visualTabBarNames],
+  );
   const [zoom, setZoom] = usePersistentState<number>("tab_studio_zoom", 1, { userId });
   const draftKey = userId && selectedSongId
     ? userKey(userId, `tab_studio_draft:${selectedSongId}`)
@@ -777,7 +804,7 @@ export function TabStudioClient() {
   const tabNotesNeedRender =
     isTabNotesEditorOpen &&
     ((tabNotesSource.trim().length > 0 &&
-      (tabNotesSource !== renderedTabNotesSource ||
+      (tabNotesRenderKey !== renderedTabNotesSource ||
         (compositionTitle.trim() || activeSongTitle) !== renderedTabNotesTitle)) ||
       (visualTabGridEdited && !tabNotesSource.trim() && Boolean(renderedTabNotesSource)));
   const advancedAlphaTexNeedsRender =
@@ -809,8 +836,11 @@ export function TabStudioClient() {
   const canExportAscii = activeContentKind === "grid" || Boolean(alphaTabAsciiPreview);
   const canExportAlphaTabScore = alphaTabScoreLoaded && Boolean(alphaTabExportActions);
   const visualTabStepCount = visualTabGrid[0]?.length ?? VISUAL_TAB_STEPS_PER_BAR;
-  const visualTabBarCount = Math.ceil(visualTabStepCount / VISUAL_TAB_STEPS_PER_BAR);
-  const visualTabBeatCount = Math.ceil(visualTabStepCount / 4);
+  const visualTabBarCount = Math.ceil(visualTabStepCount / visualTabStepsPerBar);
+  const visualTabBeatCount = Math.ceil(visualTabStepCount / visualTabStepsPerBeat);
+  const visualTabSubdivisionLabels = visualTabStepsPerBeat === 4
+    ? ["1", "e", "&", "a"]
+    : Array.from({ length: visualTabStepsPerBeat }, (_, index) => String(index + 1));
   const scoreSaveDisabled =
     !selectedSongId ||
     savingComposition ||
@@ -860,6 +890,17 @@ export function TabStudioClient() {
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [isAsciiPreviewOpen]);
+
+  useEffect(() => {
+    if (!activeStudioUtility) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setActiveStudioUtility(null);
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [activeStudioUtility]);
 
   // Keep the playhead in view while playing or when jumping with the keyboard.
   useEffect(() => {
@@ -1038,6 +1079,10 @@ export function TabStudioClient() {
   }, []);
 
   useEffect(() => {
+    timeSignatureRef.current = timeSignature;
+  }, [timeSignature]);
+
+  useEffect(() => {
     skipDirtyCheckRef.current = true;
     if (!selectedSongId) {
       setSavedPartitures([]);
@@ -1046,7 +1091,8 @@ export function TabStudioClient() {
       setAlphaTabScore(null);
       setAlphaTabScoreLoaded(false);
       setAlphaTabAsciiPreview("");
-      setVisualTabGrid(createEmptyVisualTabGrid());
+      setVisualTabGrid(createEmptyVisualTabGrid(stepsPerBar(timeSignatureRef.current, 16) * 2));
+      setVisualTabBarNames(["", ""]);
       setVisualTabGridEdited(false);
       setRenderedTabNotesSource(null);
       setRenderedTabNotesTitle(null);
@@ -1068,7 +1114,8 @@ export function TabStudioClient() {
     setAlphaTabScore(null);
     setAlphaTabScoreLoaded(false);
     setAlphaTabAsciiPreview("");
-    setVisualTabGrid(createEmptyVisualTabGrid());
+    setVisualTabGrid(createEmptyVisualTabGrid(stepsPerBar(timeSignatureRef.current, 16) * 2));
+    setVisualTabBarNames(["", ""]);
     setVisualTabGridEdited(false);
     setRenderedTabNotesSource(null);
     setRenderedTabNotesTitle(null);
@@ -1164,7 +1211,11 @@ export function TabStudioClient() {
           signature.numerator === draft.timeSignature?.numerator &&
           signature.denominator === draft.timeSignature?.denominator
         );
-        if (restoredMeter) setTimeSignature(restoredMeter);
+        if (restoredMeter) {
+          setTimeSignature(restoredMeter);
+          setVisualTabGrid(createEmptyVisualTabGrid(stepsPerBar(restoredMeter, 16) * 2));
+          setVisualTabBarNames(["", ""]);
+        }
       }
       if (draft.noteDivision && NOTE_DIVISIONS.includes(draft.noteDivision as NoteDivision)) {
         setNoteDivision(draft.noteDivision as NoteDivision);
@@ -1231,11 +1282,12 @@ export function TabStudioClient() {
     () => ({
       draftSnapshot,
       visualTabGrid,
+      visualTabBarNames,
       advancedAlphaTex,
       scoreContent: alphaTabScore?.content ?? null,
       compositionTitle,
     }),
-    [advancedAlphaTex, alphaTabScore?.content, compositionTitle, draftSnapshot, visualTabGrid],
+    [advancedAlphaTex, alphaTabScore?.content, compositionTitle, draftSnapshot, visualTabBarNames, visualTabGrid],
   );
   const editorSnapshot = useMemo(
     () => JSON.stringify(editorSnapshotValue),
@@ -1430,7 +1482,8 @@ export function TabStudioClient() {
       setAlphaTabScoreLoaded(false);
       setAlphaTabAsciiPreview("");
       setIsTabNotesEditorOpen(false);
-      setVisualTabGrid(createEmptyVisualTabGrid());
+      setVisualTabGrid(createEmptyVisualTabGrid(stepsPerBar(timeSignatureRef.current, 16) * 2));
+      setVisualTabBarNames(["", ""]);
       setVisualTabGridEdited(false);
       setRenderedTabNotesSource(null);
       setRenderedTabNotesTitle(null);
@@ -1651,7 +1704,8 @@ export function TabStudioClient() {
       setAlphaTabScoreLoaded(false);
       setAlphaTabAsciiPreview("");
       setIsTabNotesEditorOpen(false);
-      setVisualTabGrid(createEmptyVisualTabGrid());
+      setVisualTabGrid(createEmptyVisualTabGrid(visualTabStepsPerBar * 2));
+      setVisualTabBarNames(["", ""]);
       setVisualTabGridEdited(false);
       setRenderedTabNotesSource(null);
       setRenderedTabNotesTitle(null);
@@ -1678,6 +1732,24 @@ export function TabStudioClient() {
     }
   }
 
+  function changeVisualTabTimeSignature(next: TimeSignature) {
+    const nextStepsPerBar = stepsPerBar(next, 16);
+    const hasNotes = visualTabGrid.some((row) => row.some((fret) => fret !== ""));
+    const nextBarCount = hasNotes
+      ? Math.max(visualTabBarCount, Math.ceil(visualTabStepCount / nextStepsPerBar))
+      : visualTabBarCount;
+    const nextStepCount = nextBarCount * nextStepsPerBar;
+
+    setVisualTabGrid((current) =>
+      current.map((row) => Array.from({ length: nextStepCount }, (_, index) => row[index] ?? "")),
+    );
+    setVisualTabBarNames((current) =>
+      Array.from({ length: nextBarCount }, (_, index) => current[index] ?? ""),
+    );
+    setTimeSignature(next);
+    setVisualTabGridEdited(true);
+  }
+
   function startNewTab() {
     setAlphaTabScore(null);
     setAlphaTabScoreLoaded(false);
@@ -1685,7 +1757,8 @@ export function TabStudioClient() {
     setActiveAlphaTabPartitureId(null);
     setActivePartitureId(null);
     setActiveContentKind("score");
-    setVisualTabGrid(createEmptyVisualTabGrid());
+    setVisualTabGrid(createEmptyVisualTabGrid(visualTabStepsPerBar * 2));
+    setVisualTabBarNames(["", ""]);
     setVisualTabGridEdited(false);
     setRenderedTabNotesSource(null);
     setRenderedTabNotesTitle(null);
@@ -1713,14 +1786,18 @@ export function TabStudioClient() {
 
     try {
       const title = compositionTitle.trim() || activeSongTitle;
-      const alphaTexSource = tabNotesToAlphaTex(tabNotesSource, title);
+      const alphaTexSource = tabNotesToAlphaTex(tabNotesSource, title, {
+        bpm,
+        timeSignature,
+        barNames: visualTabBarNames,
+      });
       const fileName = tabTitleToAlphaTexFileName(title);
       const bytes = new TextEncoder().encode(alphaTexSource);
       const content = encodeAlphaTabScore(fileName, bytes);
       setAlphaTabScore({ fileName, bytes, content, key: crypto.randomUUID() });
       setAlphaTabScoreLoaded(false);
       setAlphaTabAsciiPreview("");
-      setRenderedTabNotesSource(tabNotesSource);
+      setRenderedTabNotesSource(tabNotesRenderKey);
       setRenderedTabNotesTitle(title);
       setAdvancedAlphaTex(alphaTexSource);
       setRenderedAdvancedAlphaTex(alphaTexSource);
@@ -1735,11 +1812,15 @@ export function TabStudioClient() {
   }, [
     activeAlphaTabPartitureId,
     activeSongTitle,
+    bpm,
     compositionTitle,
     renderedTabNotesSource,
+    tabNotesRenderKey,
     tabNotesSource,
+    timeSignature,
     t,
     visualTabGridEdited,
+    visualTabBarNames,
   ]);
 
   const renderAdvancedAlphaTex = useCallback(async () => {
@@ -2083,16 +2164,6 @@ export function TabStudioClient() {
             aria-label={t("tab.scoreImport")}
           />
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {activeContentKind === "score" && (
-              <input
-                value={compositionTitle}
-                onChange={(event) => setCompositionTitle(event.target.value)}
-                className="field min-w-36 max-w-56 flex-1 py-2 text-sm"
-                maxLength={100}
-                placeholder={t("tab.scoreTitlePlaceholder")}
-                aria-label={t("tab.scoreTitlePlaceholder")}
-              />
-            )}
             <button
               type="button"
               onClick={() => setIsAsciiPreviewOpen(true)}
@@ -2224,6 +2295,78 @@ export function TabStudioClient() {
               <Plus className="mr-1 inline h-3.5 w-3.5" />
               {t("tab.scoreNewTab")}
             </button>
+            {activeContentKind === "score" && alphaTabScore && (
+              <button
+                type="button"
+                onClick={() => alphaTabPlaybackActions?.playOrStop()}
+                disabled={!alphaTabScoreLoaded || !alphaTabPlaybackActions?.canPlay}
+                className="glass-pill px-3 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
+                aria-pressed={alphaTabPlaybackActions?.isPlaying ?? false}
+              >
+                {alphaTabPlaybackActions?.isPlaying
+                  ? <Square className="mr-1 inline h-3.5 w-3.5" />
+                  : <Play className="mr-1 inline h-3.5 w-3.5" />}
+                {alphaTabPlaybackActions?.isPlaying ? t("common.stop") : t("tab.scorePlay")}
+              </button>
+            )}
+            {activeContentKind === "score" && isTabNotesEditorOpen && (
+              <>
+                <label className="flex items-center gap-2 rounded-xl border border-white/10 px-2 py-1 text-xs">
+                  <span>{bpm} {t("tab.scoreBpm")}</span>
+                  <input
+                    type="range"
+                    min={20}
+                    max={300}
+                    step={1}
+                    value={bpm}
+                    onChange={(event) => setBpm(Number(event.target.value))}
+                    className="w-24 accent-[var(--color-brass)]"
+                    aria-label={t("tab.scoreBpm")}
+                  />
+                </label>
+                <label className="flex items-center gap-2 rounded-xl border border-white/10 px-2 py-1 text-xs">
+                  <span>{t("tab.scoreTimeSignature")}</span>
+                  <select
+                    value={`${timeSignature.numerator}/${timeSignature.denominator}`}
+                    onChange={(event) => {
+                      const next = TIME_SIGNATURES.find(
+                        (signature) => `${signature.numerator}/${signature.denominator}` === event.target.value,
+                      );
+                      if (next) changeVisualTabTimeSignature(next);
+                    }}
+                    className="field py-1 text-xs font-bold"
+                    aria-label={t("tab.scoreTimeSignature")}
+                  >
+                    {TIME_SIGNATURES.map((signature) => (
+                      <option
+                        key={`${signature.numerator}/${signature.denominator}`}
+                        value={`${signature.numerator}/${signature.denominator}`}
+                      >
+                        {signature.numerator}/{signature.denominator}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => setActiveStudioUtility("metronome")}
+              className="glass-pill px-3 py-2 text-xs font-bold"
+              aria-haspopup="dialog"
+            >
+              <Timer className="mr-1 inline h-3.5 w-3.5" />
+              {t("tab.scoreMetronomeTool")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveStudioUtility("tuner")}
+              className="glass-pill px-3 py-2 text-xs font-bold"
+              aria-haspopup="dialog"
+            >
+              <Activity className="mr-1 inline h-3.5 w-3.5" />
+              {t("tab.scoreTunerTool")}
+            </button>
           </div>
         </div>
         {activeContentKind === "score" && isTabNotesEditorOpen && (
@@ -2245,11 +2388,16 @@ export function TabStudioClient() {
                           tabNotesToAlphaTex(
                             tabNotesSource || DEFAULT_TAB_NOTES,
                             compositionTitle.trim() || activeSongTitle,
+                            { bpm, timeSignature, barNames: visualTabBarNames },
                           ),
                         );
                       } catch {
                         setAdvancedAlphaTex(
-                          tabNotesToAlphaTex(DEFAULT_TAB_NOTES, compositionTitle.trim() || activeSongTitle),
+                          tabNotesToAlphaTex(
+                            DEFAULT_TAB_NOTES,
+                            compositionTitle.trim() || activeSongTitle,
+                            { bpm, timeSignature, barNames: visualTabBarNames },
+                          ),
                         );
                       }
                     }
@@ -2263,8 +2411,9 @@ export function TabStudioClient() {
                   type="button"
                   onClick={() => {
                     setVisualTabGrid((current) =>
-                      current.map((row) => [...row, ...Array.from({ length: VISUAL_TAB_STEPS_PER_BAR }, () => "")]),
+                      current.map((row) => [...row, ...Array.from({ length: visualTabStepsPerBar }, () => "")]),
                     );
+                    setVisualTabBarNames((current) => [...current, ""]);
                     setVisualTabGridEdited(true);
                   }}
                   className="glass-pill px-3 py-2 text-xs font-bold"
@@ -2273,11 +2422,12 @@ export function TabStudioClient() {
                 </button>
                 <button
                   type="button"
-                  disabled={(visualTabGrid[0]?.length ?? VISUAL_TAB_STEPS_PER_BAR) <= VISUAL_TAB_STEPS_PER_BAR}
+                  disabled={visualTabBarCount <= 1}
                   onClick={() => {
                     setVisualTabGrid((current) =>
-                      current.map((row) => row.slice(0, -VISUAL_TAB_STEPS_PER_BAR)),
+                      current.map((row) => row.slice(0, -visualTabStepsPerBar)),
                     );
+                    setVisualTabBarNames((current) => current.slice(0, -1));
                     setVisualTabGridEdited(true);
                   }}
                   className="glass-pill px-3 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
@@ -2312,12 +2462,29 @@ export function TabStudioClient() {
                         key={barIndex}
                         scope="colgroup"
                         colSpan={Math.min(
-                          VISUAL_TAB_STEPS_PER_BAR,
-                          visualTabStepCount - barIndex * VISUAL_TAB_STEPS_PER_BAR,
+                          visualTabStepsPerBar,
+                          visualTabStepCount - barIndex * visualTabStepsPerBar,
                         )}
                         className="visual-tab-measure-heading text-[10px] font-black uppercase tracking-widest text-[var(--color-studio-accent-text)]"
                       >
-                        {t("tab.scoreBar")} {barIndex + 1}
+                        <div className="space-y-1 px-1 pb-1">
+                          <span className="block">{t("tab.scoreBar")} {barIndex + 1}</span>
+                          <input
+                            type="text"
+                            value={visualTabBarNames[barIndex] ?? ""}
+                            maxLength={60}
+                            onChange={(event) => {
+                              const value = event.target.value;
+                              setVisualTabBarNames((current) =>
+                                current.map((name, index) => index === barIndex ? value : name),
+                              );
+                              setVisualTabGridEdited(true);
+                            }}
+                            placeholder={t("tab.scoreBarName")}
+                            aria-label={`${t("tab.scoreBarName")} ${barIndex + 1}`}
+                            className="field mx-auto w-28 px-2 py-1 text-center text-[10px] font-medium normal-case tracking-normal"
+                          />
+                        </div>
                       </th>
                     ))}
                   </tr>
@@ -2326,13 +2493,15 @@ export function TabStudioClient() {
                       <th
                         key={beatIndex}
                         scope="col"
-                        colSpan={Math.min(4, visualTabStepCount - beatIndex * 4)}
-                        aria-label={`${t("tab.scoreBeat")} ${(beatIndex % 4) + 1}`}
+                        colSpan={Math.min(visualTabStepsPerBeat, visualTabStepCount - beatIndex * visualTabStepsPerBeat)}
+                        aria-label={`${t("tab.scoreBeat")} ${beatIndex + 1}`}
                         className={`visual-tab-beat-heading text-[10px] font-bold text-[var(--color-sand-2)] ${
-                          beatIndex % 4 === 0 ? "border-l-2 border-[var(--color-border)]" : ""
+                          beatIndex % Math.max(1, visualTabStepsPerBar / visualTabStepsPerBeat) === 0
+                            ? "border-l-2 border-[var(--color-border)]"
+                            : ""
                         }`}
                       >
-                        {(beatIndex % 4) + 1}
+                        {beatIndex + 1}
                       </th>
                     ))}
                   </tr>
@@ -2342,12 +2511,12 @@ export function TabStudioClient() {
                         key={stepIndex}
                         scope="col"
                         className={`w-11 border-b border-[var(--color-stroke)] pb-2 text-center font-mono text-[9px] ${
-                          stepIndex % 4 === 0
+                          stepIndex % visualTabStepsPerBeat === 0
                             ? "border-l border-[var(--color-border)] font-bold text-[var(--color-studio-accent-text)]"
                             : "text-[var(--color-sand-2)]"
                         }`}
                       >
-                        {["1", "e", "&", "a"][stepIndex % 4]}
+                        {visualTabSubdivisionLabels[stepIndex % visualTabStepsPerBeat]}
                       </th>
                     ))}
                   </tr>
@@ -2365,9 +2534,9 @@ export function TabStudioClient() {
                         <td
                           key={stepIndex}
                           className={`${
-                            stepIndex % VISUAL_TAB_STEPS_PER_BAR === 0
+                            stepIndex % visualTabStepsPerBar === 0
                               ? "visual-tab-measure-start"
-                              : stepIndex % 4 === 0
+                              : stepIndex % visualTabStepsPerBeat === 0
                                 ? "visual-tab-beat-start"
                                 : ""
                           }`}
@@ -2394,7 +2563,7 @@ export function TabStudioClient() {
                             className={`visual-tab-fret ${
                               fret ? "visual-tab-fret-filled" : ""
                             }`}
-                            aria-label={`${t("tab.scoreFret")} · ${t("tab.scoreString")} ${stringIndex + 1} (${VISUAL_TAB_STRINGS[stringIndex]}) · ${t("tab.scoreBar")} ${Math.floor(stepIndex / VISUAL_TAB_STEPS_PER_BAR) + 1} · ${t("tab.scoreStep")} ${(stepIndex % VISUAL_TAB_STEPS_PER_BAR) + 1}`}
+                            aria-label={`${t("tab.scoreFret")} · ${t("tab.scoreString")} ${stringIndex + 1} (${VISUAL_TAB_STRINGS[stringIndex]}) · ${t("tab.scoreBar")} ${Math.floor(stepIndex / visualTabStepsPerBar) + 1} · ${t("tab.scoreStep")} ${(stepIndex % visualTabStepsPerBar) + 1}`}
                           />
                         </td>
                       ))}
@@ -2505,6 +2674,7 @@ export function TabStudioClient() {
               onLoadStateChange={handleAlphaTabLoadStateChange}
               onAsciiChange={handleAlphaTabAsciiChange}
               onExportActionsChange={handleAlphaTabExportActionsChange}
+              onPlaybackActionsChange={handleAlphaTabPlaybackActionsChange}
             />
           </div>
         )}
@@ -3264,6 +3434,38 @@ export function TabStudioClient() {
                   </button>
                 </div>
               )}
+            </GlassSurface>
+          </div>
+        </div>
+      )}
+      {activeStudioUtility && (
+        <div
+          className="fixed inset-0 z-[110] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setActiveStudioUtility(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="studio-utility-title"
+            className="w-full max-w-4xl"
+          >
+            <GlassSurface className="panel glass-shine max-h-[90vh] overflow-y-auto rounded-[1.75rem] p-5">
+              <div className="mb-4 flex items-start justify-between gap-4">
+                <h2 id="studio-utility-title" className="text-lg font-black">
+                  {activeStudioUtility === "metronome" ? t("metro.title") : t("tuner.title")}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setActiveStudioUtility(null)}
+                  className="glass-pill flex h-10 w-10 shrink-0 items-center justify-center"
+                  aria-label={t("common.close")}
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              {activeStudioUtility === "metronome" ? <MetronomeCard /> : <TunerCard />}
             </GlassSurface>
           </div>
         </div>

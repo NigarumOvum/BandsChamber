@@ -68,6 +68,35 @@ describe("tab note notation", () => {
     expect(secondBar?.notes[0]).toMatchObject({ fret: 2, string: 4 });
   });
 
+  it("writes visual meter, tempo, and bar names into the AlphaTex score", () => {
+    const grid = Array.from({ length: 6 }, () => Array.from({ length: 24 }, () => ""));
+    grid[0]![0] = "3";
+    grid[1]![12] = "5";
+
+    const notes = visualTabGridToNotes(grid, 12);
+    const source = tabNotesToAlphaTex(notes, "Named bars", {
+      bpm: 132,
+      timeSignature: { numerator: 3, denominator: 4 },
+      barNames: ["Verse", "Chorus"],
+    });
+
+    expect(source).toContain("\\tempo 132");
+    expect(source).toContain("\\ts (3 4)");
+    expect(source).toContain('\\section "Verse"');
+    expect(source).toContain('\\section "Chorus"');
+
+    const parser = new importer.AlphaTexImporter();
+    parser.initFromString(source, new Settings());
+    const score = parser.readScore();
+
+    expect(score.tempo).toBe(132);
+    expect(score.masterBars[0]?.timeSignatureNumerator).toBe(3);
+    expect(score.masterBars[0]?.timeSignatureDenominator).toBe(4);
+    expect(score.masterBars[0]?.section?.text).toBe("Verse");
+    expect(score.masterBars[1]?.section?.text).toBe("Chorus");
+    expect(score.masterBars).toHaveLength(2);
+  });
+
   it("leaves an empty visual grid blank and rejects out-of-range frets", () => {
     const grid = Array.from({ length: 6 }, () => Array.from({ length: 16 }, () => ""));
     expect(visualTabGridToNotes(grid)).toBe("");

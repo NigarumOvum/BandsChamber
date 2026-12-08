@@ -16,11 +16,8 @@ import {
   Maximize2,
   Minimize2,
   Music2,
-  Pause,
-  Play,
   Printer,
   RotateCcw,
-  Square,
   Volume2,
 } from "lucide-react";
 
@@ -43,6 +40,7 @@ type AlphaTabScoreViewerProps = {
   onLoadStateChange: (loaded: boolean) => void;
   onAsciiChange: (ascii: string) => void;
   onExportActionsChange: (actions: AlphaTabScoreExportActions | null) => void;
+  onPlaybackActionsChange: (actions: AlphaTabScorePlaybackActions | null) => void;
 };
 
 export type AlphaTabScoreExportActions = {
@@ -51,6 +49,12 @@ export type AlphaTabScoreExportActions = {
   musicXml: () => void;
   midi: () => void;
   wav: () => Promise<void>;
+};
+
+export type AlphaTabScorePlaybackActions = {
+  isPlaying: boolean;
+  canPlay: boolean;
+  playOrStop: () => void;
 };
 
 type TrackMix = { muted: boolean; solo: boolean; volume: number; pan: number; transpose: number };
@@ -112,6 +116,7 @@ export function AlphaTabScoreViewer({
   onLoadStateChange,
   onAsciiChange,
   onExportActionsChange,
+  onPlaybackActionsChange,
 }: AlphaTabScoreViewerProps) {
   const { t } = useI18n();
   const hostRef = useRef<HTMLDivElement>(null);
@@ -746,7 +751,7 @@ export function AlphaTabScoreViewer({
     }
   }
 
-  function togglePlayback() {
+  const togglePlayback = useCallback(() => {
     const api = apiRef.current;
     const media = mediaRef.current;
     if (media && isMediaSyncing) {
@@ -761,9 +766,9 @@ export function AlphaTabScoreViewer({
       return;
     }
     api?.playPause();
-  }
+  }, [isMediaSyncing, t]);
 
-  function stopPlayback() {
+  const stopPlayback = useCallback(() => {
     const media = mediaRef.current;
     if (media && isMediaSyncing) {
       media.pause();
@@ -771,7 +776,12 @@ export function AlphaTabScoreViewer({
     }
     apiRef.current?.stop();
     setIsPlaying(false);
-  }
+  }, [isMediaSyncing]);
+
+  const playOrStop = useCallback(() => {
+    if (isPlaying) stopPlayback();
+    else togglePlayback();
+  }, [isPlaying, stopPlayback, togglePlayback]);
 
   const exportAudio = useCallback(async () => {
     const api = apiRef.current;
@@ -852,18 +862,20 @@ export function AlphaTabScoreViewer({
     return () => onExportActionsChange(null);
   }, [exportActions, onExportActionsChange]);
 
+  const playbackActions = useMemo<AlphaTabScorePlaybackActions>(() => ({
+    isPlaying,
+    canPlay: playerReady || Boolean(mediaUrl && isMediaSyncing),
+    playOrStop,
+  }), [isMediaSyncing, isPlaying, mediaUrl, playOrStop, playerReady]);
+
+  useEffect(() => {
+    onPlaybackActionsChange(playbackActions);
+    return () => onPlaybackActionsChange(null);
+  }, [onPlaybackActionsChange, playbackActions]);
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          className="glass-pill px-3 py-2 text-xs font-bold disabled:opacity-50"
-          onClick={togglePlayback}
-          disabled={!playerReady && !(mediaUrl && isMediaSyncing)}
-        >
-          {isPlaying ? <Pause className="mr-1 inline h-3.5 w-3.5" /> : <Play className="mr-1 inline h-3.5 w-3.5" />}
-          {isPlaying ? t("tab.scorePause") : t("tab.scorePlay")}
-        </button>
         <button
           type="button"
           className="glass-pill px-3 py-2 text-xs font-bold disabled:opacity-50"
@@ -893,14 +905,6 @@ export function AlphaTabScoreViewer({
           aria-pressed={isLooping}
         >
           {t("tab.scoreLoop")}
-        </button>
-        <button
-          type="button"
-          className="glass-pill px-3 py-2 text-xs font-bold disabled:opacity-50"
-          onClick={stopPlayback}
-          disabled={!playerReady}
-        >
-          <Square className="mr-1 inline h-3.5 w-3.5" />{t("common.stop")}
         </button>
         {trackCount > 0 && <span className="text-xs text-[var(--color-sand-2)]">{trackCount} {t("tab.scoreTracks")}</span>}
         <button

@@ -128,9 +128,12 @@
   generated output, including score rhythm and articulation details.
   New tab titles and filenames default to the selected song title. Toolbar
   actions appear in this order: Preview ASCII, Import score, Export, Save,
-  New tab. Playback,
-  cursor, stop, seek, speed, metronome, count-in, selected-bar loops, and note
-  audition work.   Track visibility/mute/solo/volume/pan/transpose and score
+  New tab. New visual scores start with two bars; the editable 16th-note staff
+  follows the selected time signature, supports bar names, and updates the
+  rendered score when notes, BPM, or meter change. The score toolbar exposes
+  one dynamic Play/Stop button and on-demand Metronome and Tuner dialogs.
+  Playback cursor, seek, speed, metronome, count-in, selected-bar loops, and
+  note audition work. Track visibility/mute/solo/volume/pan/transpose and score
   layout/notation/zoom/spacing/scroll/print controls work, including Parchment,
   slash/numbered notation, SoundFont and output-device selection, and MIDI
   activity. Advanced AlphaTex inserts at the caret and reports source locations.
@@ -147,13 +150,21 @@
   no AlphaTab score history panel or "save as new" version action. The
   AlphaTab editor has no legacy-grid switch, and existing grid partitures and
   MIDI/ASCII workflows remain available through their compatibility path.
-  (FR-097–FR-098, FR-109)
+  (FR-097–FR-098, FR-109, FR-112)
 - **Public access and membership**: anonymous users can load the Music Toolkit,
   public aliases, and membership plans; anonymous requests to Account,
   Production Studio, Prompt Library, and private APIs are gated. Membership
   plans/config are public, but subscription state and actions require sign-in.
   Production Studio is linked for all signed-in users; Prompt Library’s navbar
   link appears only for `b.pdrn.rdz@gmail.com`. (FR-100–FR-101)
+- **Paid checkout records and notices**: signed-in users must provide valid
+  contact and billing details to start paid PayPal checkout. The details,
+  marketing opt-in state/timestamp, and payment/subscription identifiers persist
+  with the purchaser record. Successful one-time capture and initial monthly
+  activation attempt a receipt to the buyer and notice to the configured admin
+  address at most once per recipient under concurrent/retried callbacks;
+  recurring renewals send neither. Delivery failures are logged and reported
+  without reverting an active payment. (FR-111)
 - **Production Studio compact UI**: the Song workspace title/description row is
   absent; the navbar keyboard action opens the Studio shortcuts dialog; the
   always-visible, non-collapsible Shared Production card is titled "Bands

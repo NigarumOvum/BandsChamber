@@ -82,6 +82,19 @@ const en = {
   "membership.perMonth": "/ month",
   "membership.forever": "forever",
   "membership.oneTime": "one-time",
+  "membership.billingDetails": "Billing details",
+  "membership.billingDisclosure": "Your billing details are stored with this purchase and used for its receipt and account records.",
+  "membership.buyerName": "Full name",
+  "membership.buyerEmail": "Receipt email",
+  "membership.addressLine1": "Address line 1",
+  "membership.addressLine2": "Address line 2 (optional)",
+  "membership.city": "City",
+  "membership.region": "State / region",
+  "membership.postalCode": "Postal code",
+  "membership.countryCode": "Country code (2 letters)",
+  "membership.marketingConsent": "I agree to receive marketing communications (optional).",
+  "membership.continueToPayment": "Continue to payment",
+  "membership.emailDeliveryFailed": "Payment succeeded, but one or more purchase emails could not be delivered.",
 } as const;
 
 export type DictKey = keyof typeof en | MusicAKey | MusicBKey;
@@ -168,6 +181,19 @@ const es = {
   "membership.perMonth": "/ mes",
   "membership.forever": "para siempre",
   "membership.oneTime": "pago único",
+  "membership.billingDetails": "Datos de facturación",
+  "membership.billingDisclosure": "Tus datos de facturación se guardan con esta compra y se usan para el recibo y los registros de la cuenta.",
+  "membership.buyerName": "Nombre completo",
+  "membership.buyerEmail": "Correo para el recibo",
+  "membership.addressLine1": "Dirección, línea 1",
+  "membership.addressLine2": "Dirección, línea 2 (opcional)",
+  "membership.city": "Ciudad",
+  "membership.region": "Estado / región",
+  "membership.postalCode": "Código postal",
+  "membership.countryCode": "Código de país (2 letras)",
+  "membership.marketingConsent": "Acepto recibir comunicaciones de marketing (opcional).",
+  "membership.continueToPayment": "Continuar al pago",
+  "membership.emailDeliveryFailed": "El pago se realizó, pero no se pudo entregar uno o más correos de compra.",
 };
 
 const de = {
@@ -250,6 +276,19 @@ const de = {
   "membership.perMonth": "/ Monat",
   "membership.forever": "für immer",
   "membership.oneTime": "einmalig",
+  "membership.billingDetails": "Rechnungsdaten",
+  "membership.billingDisclosure": "Deine Rechnungsdaten werden mit diesem Kauf gespeichert und für Beleg und Kontodaten verwendet.",
+  "membership.buyerName": "Vollständiger Name",
+  "membership.buyerEmail": "E-Mail für den Beleg",
+  "membership.addressLine1": "Adresszeile 1",
+  "membership.addressLine2": "Adresszeile 2 (optional)",
+  "membership.city": "Stadt",
+  "membership.region": "Bundesland / Region",
+  "membership.postalCode": "Postleitzahl",
+  "membership.countryCode": "Ländercode (2 Buchstaben)",
+  "membership.marketingConsent": "Ich möchte Marketingmitteilungen erhalten (optional).",
+  "membership.continueToPayment": "Weiter zur Zahlung",
+  "membership.emailDeliveryFailed": "Die Zahlung war erfolgreich, aber mindestens eine Kauf-E-Mail konnte nicht zugestellt werden.",
 };
 
 const fr = {
@@ -332,6 +371,19 @@ const fr = {
   "membership.perMonth": "/ mois",
   "membership.forever": "pour toujours",
   "membership.oneTime": "paiement unique",
+  "membership.billingDetails": "Coordonnées de facturation",
+  "membership.billingDisclosure": "Vos coordonnées de facturation sont enregistrées avec cet achat pour le reçu et le suivi du compte.",
+  "membership.buyerName": "Nom complet",
+  "membership.buyerEmail": "E-mail pour le reçu",
+  "membership.addressLine1": "Adresse, ligne 1",
+  "membership.addressLine2": "Adresse, ligne 2 (facultatif)",
+  "membership.city": "Ville",
+  "membership.region": "État / région",
+  "membership.postalCode": "Code postal",
+  "membership.countryCode": "Code pays (2 lettres)",
+  "membership.marketingConsent": "J’accepte de recevoir des communications marketing (facultatif).",
+  "membership.continueToPayment": "Continuer vers le paiement",
+  "membership.emailDeliveryFailed": "Le paiement a réussi, mais un ou plusieurs e-mails d’achat n’ont pas pu être envoyés.",
 };
 
 const ru = {
@@ -414,6 +466,19 @@ const ru = {
   "membership.perMonth": "/ месяц",
   "membership.forever": "навсегда",
   "membership.oneTime": "разовый платёж",
+  "membership.billingDetails": "Платёжные данные",
+  "membership.billingDisclosure": "Платёжные данные сохраняются вместе с покупкой для чека и записей аккаунта.",
+  "membership.buyerName": "Полное имя",
+  "membership.buyerEmail": "Электронная почта для чека",
+  "membership.addressLine1": "Адрес, строка 1",
+  "membership.addressLine2": "Адрес, строка 2 (необязательно)",
+  "membership.city": "Город",
+  "membership.region": "Регион / область",
+  "membership.postalCode": "Почтовый индекс",
+  "membership.countryCode": "Код страны (2 буквы)",
+  "membership.marketingConsent": "Я согласен получать маркетинговые сообщения (необязательно).",
+  "membership.continueToPayment": "Перейти к оплате",
+  "membership.emailDeliveryFailed": "Платёж прошёл, но не удалось доставить одно или несколько писем о покупке.",
 };
 
 export const DICTIONARIES: Record<Locale, Dictionary> = {

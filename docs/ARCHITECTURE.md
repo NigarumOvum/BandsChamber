@@ -86,7 +86,14 @@ and band/song scopes use their parent record IDs), `music_task_template`
 **Membership** (`src/lib/membership.ts`): `membership_plans` (seeded Free /
 Pro $9.99 mo / Lifetime $149), `membership_subscriptions`
 (pending/active/cancelled/expired/past_due), `membership_payments`
-(created/captured/failed/refunded).
+(created/captured/failed/refunded). Paid checkout stores validated buyer name,
+receipt email, billing address, and optional marketing consent with the
+purchase/subscription. Per-recipient email status columns are claimed before
+delivery and finalized afterward; successful one-time captures and the first
+monthly activation send buyer/admin purchase notices, while renewals do not.
+Only billing/contact fields needed for receipts and future consent-based
+marketing are retained; new flows do not store raw PayPal responses, and the
+schema initializer clears legacy raw payloads.
 
 ## 4. Roles & access
 
@@ -191,8 +198,11 @@ Pro $9.99 mo / Lifetime $149), `membership_subscriptions`
   imports of Guitar Pro, MusicXML, Capella, and alphaTex files up to 5 MB are
   also supported. New compositions use a six-line tablature staff with
   standard-tuning string labels and directly editable fret numbers. The staff
-  maps 16th-note positions to bars, beats, and subdivisions and updates the
-  AlphaTab score automatically; advanced AlphaTex
+  starts with two bars, maps 16th-note positions to meter-aware bars, beats,
+  and subdivisions, supports per-bar names as AlphaTex section labels, and
+  updates the AlphaTab score when notes, BPM, or time signature change.
+  Studio toolbar playback is a single Play/Stop action, with the full
+  Metronome and Tuner available in on-demand dialogs; advanced AlphaTex
   source also validates and re-renders automatically, reports source locations,
   and inserts snippets at the caret. Toolbar actions appear in this order:
   Preview ASCII, Import score, Export, Save, New tab. Saving replaces the song's
@@ -222,8 +232,9 @@ Pro $9.99 mo / Lifetime $149), `membership_subscriptions`
   a key the plugin is not registered and nothing changes.
 - **Prompts**: template (song-field or part-scoped) → run on song via Ollama →
   preview → optional apply to the song field.
-- **Membership**: free select (instant) → one-time order/capture → subscription
-  create/poll/cancel → webhook fetch-back sync → history.
+- **Membership**: free select (instant) → validated billing details → one-time
+  order/capture or monthly subscription create/poll/cancel → webhook fetch-back
+  sync → payment history and idempotent initial-purchase emails.
 - **Client persistence**: `usePersistentState` — first paint from legacy key,
   then per-user `mt:<userId>:<key>` with debounced writes
   (`src/lib/persist.ts`); drafts for tabs/lyrics/songs with restore banners.

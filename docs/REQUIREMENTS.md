@@ -408,12 +408,29 @@
   both light and dark themes. Production Studio band colors override non-text
   accents only; text remains on the default theme palette.
 - FR-109 Visual Tab Input presents editable fret numbers on six string lines,
-  with measure, beat, and subdivision guides. Edits continue converting to
-  AlphaTex and updating the rendered AlphaTab score automatically.
+  with measure, beat, and subdivision guides. It starts with two bars and
+  adjusts its sixteenth-note grid to the selected time signature. Edits
+  continue converting to AlphaTex and updating the rendered AlphaTab score
+  automatically.
 - FR-110 Production Studio never uses a selected band's custom color for text.
   Band-colored text accents use the default theme text color while preserving
   band colors for non-text accents; primary actions retain readable theme text
   on neutral surfaces with the band color as an outline.
+- FR-111 Paid checkout collects and validates the buyer's name, receipt email,
+  and full billing address before PayPal order/subscription creation. Purchase
+  and subscription records retain those details plus an explicit optional,
+  unchecked-by-default marketing consent and timestamp. Successful one-time
+  purchases and first monthly subscription activations send a receipt to the
+  buyer and a purchase notice to `b.pdrn.rdz@gmail.com`; persisted per-recipient
+  delivery state permits at most one send attempt per recipient despite
+  concurrent/repeated capture, polling, and webhook events. Recurring renewals
+  do not trigger purchase emails; delivery failures are logged and surfaced
+  without undoing the payment.
+- FR-112 Studio Workspace exposes BPM and time-signature controls for visual
+  tab input; changes are rendered into the score. Each bar can be named, with
+  names stored as AlphaTex section labels. Score playback uses one toolbar
+  action that switches between Play and Stop. The workspace provides the
+  existing full-featured Metronome and Tuner through on-demand dialogs.
 
 ## Non-functional requirements
 

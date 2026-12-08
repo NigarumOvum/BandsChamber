@@ -28,8 +28,29 @@ export type MembershipSubscription = {
   currentPeriodStart: string | null;
   currentPeriodEnd: string | null;
   cancelAtPeriodEnd: boolean;
+  buyerName: string | null;
+  buyerEmail: string | null;
+  billingAddress: MembershipBillingAddress | null;
+  marketingOptIn: boolean;
+  marketingConsentAt: string | null;
   createdAt: string;
   updatedAt: string;
+};
+
+export type MembershipBillingAddress = {
+  line1: string;
+  line2: string | null;
+  city: string;
+  region: string;
+  postalCode: string;
+  country: string;
+};
+
+export type MembershipCheckoutDetails = {
+  buyerName: string;
+  buyerEmail: string;
+  billingAddress: MembershipBillingAddress;
+  marketingOptIn: boolean;
 };
 
 export type PaymentStatus = "created" | "captured" | "failed" | "refunded";
@@ -48,8 +69,22 @@ export type MembershipPayment = {
   updatedAt: string;
 };
 
+export type PurchaseEmailStatus = "pending" | "sending" | "sent" | "failed";
+
+export type MembershipPurchase = MembershipPayment & {
+  paypalSubscriptionId: string | null;
+  buyerName: string | null;
+  buyerEmail: string | null;
+  billingAddress: MembershipBillingAddress | null;
+  marketingOptIn: boolean;
+  marketingConsentAt: string | null;
+  receiptEmailStatus: PurchaseEmailStatus;
+  adminEmailStatus: PurchaseEmailStatus;
+};
+
 let client: ReturnType<typeof createClient> | null = null;
 let membershipTablesReady = false;
+let membershipTablesPromise: Promise<void> | null = null;
 
 function getMembershipClient() {
   if (client) return client;
@@ -66,6 +101,7 @@ function getMembershipClient() {
 export function setMembershipDbClientForTests(nextClient: ReturnType<typeof createClient> | null) {
   client = nextClient;
   membershipTablesReady = false;
+  membershipTablesPromise = null;
 }
 
 function isoNow() {
@@ -158,13 +194,105 @@ function mapSubscriptionRow(row: Record<string, unknown>): MembershipSubscriptio
     currentPeriodStart: (row.current_period_start as string | null) ?? null,
     currentPeriodEnd: (row.current_period_end as string | null) ?? null,
     cancelAtPeriodEnd: Number(row.cancel_at_period_end ?? 0) === 1,
+    buyerName: (row.buyer_name as string | null) ?? null,
+    buyerEmail: (row.buyer_email as string | null) ?? null,
+    billingAddress: parseBillingAddress(row.billing_address_json),
+    marketingOptIn: Number(row.marketing_opt_in ?? 0) === 1,
+    marketingConsentAt: (row.marketing_consent_at as string | null) ?? null,
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
 }
 
+function parseBillingAddress(value: unknown): MembershipBillingAddress | null {
+  if (typeof value !== "string" || !value) return null;
+  try {
+    const address = JSON.parse(value) as MembershipBillingAddress;
+    return address && typeof address.line1 === "string" ? address : null;
+  } catch {
+    return null;
+  }
+}
+
+export function parseMembershipCheckoutDetails(value: unknown): MembershipCheckoutDetails | null {
+  if (!value || typeof value !== "object") return null;
+  const details = value as Record<string, unknown>;
+  const address = details.billingAddress;
+  if (!address || typeof address !== "object" || typeof details.marketingOptIn !== "boolean") {
+    return null;
+  }
+  const fields = address as Record<string, unknown>;
+  const normalize = (field: unknown, maxLength: number) =>
+    typeof field === "string" ? field.trim().slice(0, maxLength) : "";
+  const buyerName = normalize(details.buyerName, 120);
+  const buyerEmail = normalize(details.buyerEmail, 254).toLowerCase();
+  const line1 = normalize(fields.line1, 150);
+  const line2 = normalize(fields.line2, 150);
+  const city = normalize(fields.city, 100);
+  const region = normalize(fields.region, 100);
+  const postalCode = normalize(fields.postalCode, 30);
+  const country = normalize(fields.country, 2).toUpperCase();
+  if (
+    !buyerName ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail) ||
+    !line1 ||
+    !city ||
+    !region ||
+    !postalCode ||
+    !/^[A-Z]{2}$/.test(country)
+  ) {
+    return null;
+  }
+  return {
+    buyerName,
+    buyerEmail,
+    billingAddress: { line1, line2: line2 || null, city, region, postalCode, country },
+    marketingOptIn: details.marketingOptIn,
+  };
+}
+
+function mapPaymentRow(row: Record<string, unknown>): MembershipPayment {
+  return {
+    id: String(row.id),
+    userId: String(row.user_id),
+    subscriptionId: (row.subscription_id as string | null) ?? null,
+    planId: String(row.plan_id),
+    paypalOrderId: (row.paypal_order_id as string | null) ?? null,
+    paypalCaptureId: (row.paypal_capture_id as string | null) ?? null,
+    amountCents: Number(row.amount_cents ?? 0),
+    currency: String(row.currency ?? "USD"),
+    status: row.status as PaymentStatus,
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  };
+}
+
+function mapPurchaseRow(row: Record<string, unknown>): MembershipPurchase {
+  return {
+    ...mapPaymentRow(row),
+    paypalSubscriptionId: (row.paypal_subscription_id as string | null) ?? null,
+    buyerName: (row.buyer_name as string | null) ?? null,
+    buyerEmail: (row.buyer_email as string | null) ?? null,
+    billingAddress: parseBillingAddress(row.billing_address_json),
+    marketingOptIn: Number(row.marketing_opt_in ?? 0) === 1,
+    marketingConsentAt: (row.marketing_consent_at as string | null) ?? null,
+    receiptEmailStatus: (row.receipt_email_status as PurchaseEmailStatus) ?? "pending",
+    adminEmailStatus: (row.admin_email_status as PurchaseEmailStatus) ?? "pending",
+  };
+}
+
 export async function ensureMembershipTables() {
   if (membershipTablesReady) return;
+  if (!membershipTablesPromise) {
+    membershipTablesPromise = initializeMembershipTables().catch((error: unknown) => {
+      membershipTablesPromise = null;
+      throw error;
+    });
+  }
+  await membershipTablesPromise;
+}
+
+async function initializeMembershipTables() {
   const db = getMembershipClient();
 
   await db.execute(`
@@ -194,6 +322,11 @@ export async function ensureMembershipTables() {
       current_period_start text,
       current_period_end text,
       cancel_at_period_end integer NOT NULL DEFAULT 0,
+      buyer_name text,
+      buyer_email text,
+      billing_address_json text,
+      marketing_opt_in integer NOT NULL DEFAULT 0,
+      marketing_consent_at text,
       created_at text NOT NULL,
       updated_at text NOT NULL
     )
@@ -214,10 +347,22 @@ export async function ensureMembershipTables() {
       plan_id text NOT NULL,
       paypal_order_id text,
       paypal_capture_id text,
+      paypal_subscription_id text,
       amount_cents integer NOT NULL DEFAULT 0,
       currency text NOT NULL DEFAULT 'USD',
       status text NOT NULL DEFAULT 'created',
       raw_json text,
+      buyer_name text,
+      buyer_email text,
+      billing_address_json text,
+      marketing_opt_in integer NOT NULL DEFAULT 0,
+      marketing_consent_at text,
+      receipt_email_status text NOT NULL DEFAULT 'pending',
+      admin_email_status text NOT NULL DEFAULT 'pending',
+      receipt_email_started_at text,
+      admin_email_started_at text,
+      receipt_email_sent_at text,
+      admin_email_sent_at text,
       created_at text NOT NULL,
       updated_at text NOT NULL
     )
@@ -230,6 +375,43 @@ export async function ensureMembershipTables() {
     CREATE UNIQUE INDEX IF NOT EXISTS membership_payments_order_idx
     ON membership_payments (paypal_order_id)
   `);
+  const membershipColumns = [
+    ["membership_subscriptions", "buyer_name", "text"],
+    ["membership_subscriptions", "buyer_email", "text"],
+    ["membership_subscriptions", "billing_address_json", "text"],
+    ["membership_subscriptions", "marketing_opt_in", "integer NOT NULL DEFAULT 0"],
+    ["membership_subscriptions", "marketing_consent_at", "text"],
+    ["membership_payments", "paypal_subscription_id", "text"],
+    ["membership_payments", "buyer_name", "text"],
+    ["membership_payments", "buyer_email", "text"],
+    ["membership_payments", "billing_address_json", "text"],
+    ["membership_payments", "marketing_opt_in", "integer NOT NULL DEFAULT 0"],
+    ["membership_payments", "marketing_consent_at", "text"],
+    ["membership_payments", "receipt_email_status", "text NOT NULL DEFAULT 'pending'"],
+    ["membership_payments", "admin_email_status", "text NOT NULL DEFAULT 'pending'"],
+    ["membership_payments", "receipt_email_started_at", "text"],
+    ["membership_payments", "admin_email_started_at", "text"],
+    ["membership_payments", "receipt_email_sent_at", "text"],
+    ["membership_payments", "admin_email_sent_at", "text"],
+  ] as const;
+  for (const [table, column, definition] of membershipColumns) {
+    const tableInfo = await db.execute(`PRAGMA table_info(${table})`);
+    const exists = tableInfo.rows.some(
+      (row) => String((row as Record<string, unknown>).name) === column,
+    );
+    if (!exists) {
+      await db.execute(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
+  }
+  await db.execute(`
+    CREATE UNIQUE INDEX IF NOT EXISTS membership_payments_subscription_idx
+    ON membership_payments (paypal_subscription_id)
+  `);
+  await db.execute(`
+    CREATE UNIQUE INDEX IF NOT EXISTS membership_subscriptions_order_idx
+    ON membership_subscriptions (paypal_order_id)
+  `);
+  await db.execute("UPDATE membership_payments SET raw_json = NULL WHERE raw_json IS NOT NULL");
 
   // Seed plans (insert missing, refresh copy for paid plans to keep pricing in sync).
   for (const seed of PLAN_SEEDS) {
@@ -370,6 +552,11 @@ export async function createSubscription(input: {
   planId: string;
   paypalSubscriptionId?: string | null;
   paypalOrderId?: string | null;
+  buyerName?: string | null;
+  buyerEmail?: string | null;
+  billingAddress?: MembershipBillingAddress | null;
+  marketingOptIn?: boolean;
+  marketingConsentAt?: string | null;
 }): Promise<MembershipSubscription> {
   await ensureMembershipTables();
   const db = getMembershipClient();
@@ -384,13 +571,21 @@ export async function createSubscription(input: {
     currentPeriodStart: null,
     currentPeriodEnd: null,
     cancelAtPeriodEnd: false,
+    buyerName: input.buyerName ?? null,
+    buyerEmail: input.buyerEmail ?? null,
+    billingAddress: input.billingAddress ?? null,
+    marketingOptIn: input.marketingOptIn ?? false,
+    marketingConsentAt: input.marketingConsentAt ?? null,
     createdAt: now,
     updatedAt: now,
   };
   await db.execute({
     sql: `INSERT INTO membership_subscriptions
-      (id, user_id, plan_id, status, paypal_subscription_id, paypal_order_id, current_period_start, current_period_end, cancel_at_period_end, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (id, user_id, plan_id, status, paypal_subscription_id, paypal_order_id,
+       current_period_start, current_period_end, cancel_at_period_end, buyer_name,
+       buyer_email, billing_address_json, marketing_opt_in, marketing_consent_at,
+       created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
       subscription.id,
       subscription.userId,
@@ -401,6 +596,11 @@ export async function createSubscription(input: {
       subscription.currentPeriodStart,
       subscription.currentPeriodEnd,
       0,
+      subscription.buyerName,
+      subscription.buyerEmail,
+      subscription.billingAddress ? JSON.stringify(subscription.billingAddress) : null,
+      subscription.marketingOptIn ? 1 : 0,
+      subscription.marketingConsentAt,
       subscription.createdAt,
       subscription.updatedAt,
     ],
@@ -448,10 +648,12 @@ export async function recordPayment(input: {
   subscriptionId?: string | null;
   paypalOrderId?: string | null;
   paypalCaptureId?: string | null;
+  paypalSubscriptionId?: string | null;
+  checkoutDetails?: MembershipCheckoutDetails;
+  marketingConsentAt?: string | null;
   amountCents: number;
   currency: string;
   status: PaymentStatus;
-  raw?: unknown;
 }): Promise<MembershipPayment> {
   await ensureMembershipTables();
   const db = getMembershipClient();
@@ -471,8 +673,11 @@ export async function recordPayment(input: {
   };
   await db.execute({
     sql: `INSERT INTO membership_payments
-      (id, user_id, subscription_id, plan_id, paypal_order_id, paypal_capture_id, amount_cents, currency, status, raw_json, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (id, user_id, subscription_id, plan_id, paypal_order_id, paypal_capture_id,
+       paypal_subscription_id, amount_cents, currency, status, buyer_name,
+       buyer_email, billing_address_json, marketing_opt_in, marketing_consent_at,
+       created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
       payment.id,
       payment.userId,
@@ -480,10 +685,15 @@ export async function recordPayment(input: {
       payment.planId,
       payment.paypalOrderId,
       payment.paypalCaptureId,
+      input.paypalSubscriptionId ?? null,
       payment.amountCents,
       payment.currency,
       payment.status,
-      input.raw ? JSON.stringify(input.raw) : null,
+      input.checkoutDetails?.buyerName ?? null,
+      input.checkoutDetails?.buyerEmail ?? null,
+      input.checkoutDetails ? JSON.stringify(input.checkoutDetails.billingAddress) : null,
+      input.checkoutDetails?.marketingOptIn ? 1 : 0,
+      input.checkoutDetails?.marketingOptIn ? input.marketingConsentAt ?? now : null,
       payment.createdAt,
       payment.updatedAt,
     ],
@@ -491,10 +701,106 @@ export async function recordPayment(input: {
   return payment;
 }
 
+export async function findPaymentByOrderId(paypalOrderId: string): Promise<MembershipPurchase | null> {
+  await ensureMembershipTables();
+  const db = getMembershipClient();
+  const result = await db.execute({
+    sql: "SELECT * FROM membership_payments WHERE paypal_order_id = ? LIMIT 1",
+    args: [paypalOrderId],
+  });
+  const row = result.rows[0] as Record<string, unknown> | undefined;
+  return row ? mapPurchaseRow(row) : null;
+}
+
+export async function findPurchaseById(id: string): Promise<MembershipPurchase | null> {
+  await ensureMembershipTables();
+  const db = getMembershipClient();
+  const result = await db.execute({
+    sql: "SELECT * FROM membership_payments WHERE id = ? LIMIT 1",
+    args: [id],
+  });
+  const row = result.rows[0] as Record<string, unknown> | undefined;
+  return row ? mapPurchaseRow(row) : null;
+}
+
+export async function ensureInitialSubscriptionPayment(
+  paypalSubscriptionId: string,
+): Promise<MembershipPurchase | null> {
+  await ensureMembershipTables();
+  const subscription = await findSubscriptionByPaypalId(paypalSubscriptionId);
+  if (!subscription) return null;
+  const plan = await getPlan(subscription.planId);
+  if (!plan) throw new Error("Membership plan for the subscription was not found");
+  const db = getMembershipClient();
+  const now = isoNow();
+  await db.execute({
+    sql: `INSERT OR IGNORE INTO membership_payments
+      (id, user_id, subscription_id, plan_id, paypal_subscription_id, amount_cents,
+       currency, status, buyer_name, buyer_email, billing_address_json, marketing_opt_in,
+       marketing_consent_at, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'captured', ?, ?, ?, ?, ?, ?, ?)`,
+    args: [
+      randomUUID(),
+      subscription.userId,
+      subscription.id,
+      subscription.planId,
+      paypalSubscriptionId,
+      plan.priceCents,
+      plan.currency,
+      subscription.buyerName,
+      subscription.buyerEmail,
+      subscription.billingAddress ? JSON.stringify(subscription.billingAddress) : null,
+      subscription.marketingOptIn ? 1 : 0,
+      subscription.marketingConsentAt,
+      now,
+      now,
+    ],
+  });
+  const result = await db.execute({
+    sql: "SELECT * FROM membership_payments WHERE paypal_subscription_id = ? LIMIT 1",
+    args: [paypalSubscriptionId],
+  });
+  const row = result.rows[0] as Record<string, unknown> | undefined;
+  return row ? mapPurchaseRow(row) : null;
+}
+
+export async function claimPurchaseEmail(
+  purchaseId: string,
+  recipient: "receipt" | "admin",
+): Promise<boolean> {
+  await ensureMembershipTables();
+  const db = getMembershipClient();
+  const statusColumn = recipient === "receipt" ? "receipt_email_status" : "admin_email_status";
+  const startedColumn = recipient === "receipt" ? "receipt_email_started_at" : "admin_email_started_at";
+  const now = isoNow();
+  const result = await db.execute({
+    sql: `UPDATE membership_payments
+      SET ${statusColumn} = 'sending', ${startedColumn} = ?, updated_at = ?
+      WHERE id = ? AND ${statusColumn} = 'pending'`,
+    args: [now, now, purchaseId],
+  });
+  return result.rowsAffected > 0;
+}
+
+export async function finishPurchaseEmail(
+  purchaseId: string,
+  recipient: "receipt" | "admin",
+  status: "sent" | "failed",
+): Promise<void> {
+  await ensureMembershipTables();
+  const db = getMembershipClient();
+  const statusColumn = recipient === "receipt" ? "receipt_email_status" : "admin_email_status";
+  const sentColumn = recipient === "receipt" ? "receipt_email_sent_at" : "admin_email_sent_at";
+  const now = isoNow();
+  await db.execute({
+    sql: `UPDATE membership_payments SET ${statusColumn} = ?, ${sentColumn} = ?, updated_at = ? WHERE id = ?`,
+    args: [status, status === "sent" ? now : null, now, purchaseId],
+  });
+}
+
 export async function updatePaymentByOrderId(
   paypalOrderId: string,
   patch: Partial<Pick<MembershipPayment, "status" | "paypalCaptureId" | "subscriptionId">>,
-  raw?: unknown,
 ) {
   await ensureMembershipTables();
   const db = getMembershipClient();
@@ -511,10 +817,6 @@ export async function updatePaymentByOrderId(
   if (patch.subscriptionId !== undefined) {
     fields.push("subscription_id = ?");
     args.push(patch.subscriptionId);
-  }
-  if (raw !== undefined) {
-    fields.push("raw_json = ?");
-    args.push(JSON.stringify(raw));
   }
   if (fields.length === 0) return;
   fields.push("updated_at = ?");
@@ -533,20 +835,5 @@ export async function listUserPayments(userId: string, limit = 20): Promise<Memb
     sql: "SELECT * FROM membership_payments WHERE user_id = ? ORDER BY created_at DESC LIMIT ?",
     args: [userId, limit],
   });
-  return result.rows.map((row) => {
-    const record = row as Record<string, unknown>;
-    return {
-      id: String(record.id),
-      userId: String(record.user_id),
-      subscriptionId: (record.subscription_id as string | null) ?? null,
-      planId: String(record.plan_id),
-      paypalOrderId: (record.paypal_order_id as string | null) ?? null,
-      paypalCaptureId: (record.paypal_capture_id as string | null) ?? null,
-      amountCents: Number(record.amount_cents ?? 0),
-      currency: String(record.currency ?? "USD"),
-      status: record.status as PaymentStatus,
-      createdAt: String(record.created_at),
-      updatedAt: String(record.updated_at),
-    };
-  });
+  return result.rows.map((row) => mapPaymentRow(row as Record<string, unknown>));
 }

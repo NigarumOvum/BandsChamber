@@ -15,7 +15,11 @@ export default async function MembershipPage() {
       description="Browse plans and support the project; sign in to choose a plan or manage billing."
     >
       <Suspense fallback={<GlassSurface className="panel min-h-[280px] rounded-[1.75rem]" />}>
-        <MembershipClient isAuthenticated={Boolean(user)} />
+        <MembershipClient
+          isAuthenticated={Boolean(user)}
+          initialBuyerName={user?.name ?? ""}
+          initialBuyerEmail={user?.email ?? ""}
+        />
       </Suspense>
     </AppShell>
   );

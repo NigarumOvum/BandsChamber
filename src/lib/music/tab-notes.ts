@@ -6,6 +6,15 @@ export const VISUAL_TAB_STEPS_PER_BAR = 16;
 
 const VALID_DURATIONS = new Set([1, 2, 4, 8, 16, 32, 64, 128, 256]);
 
+export type TabScoreSettings = {
+  bpm?: number;
+  timeSignature?: {
+    numerator: number;
+    denominator: 4 | 8;
+  };
+  barNames?: readonly string[];
+};
+
 function validateFretString(note: string): string {
   const match = /^(\d{1,2})\.([1-6])$/.exec(note);
   const fret = match ? Number(match[1]) : Number.NaN;
@@ -38,7 +47,11 @@ function normalizeBeatToken(token: string): string {
   return validateFretString(token);
 }
 
-export function tabNotesToAlphaTex(notes: string, title: string): string {
+export function tabNotesToAlphaTex(
+  notes: string,
+  title: string,
+  settings: TabScoreSettings = {},
+): string {
   const bars = notes.split("|").map((bar) => bar.trim());
   if (bars.every((bar) => bar.length === 0)) {
     throw new Error("Enter at least one fret.string note, chord, or rest.");
@@ -46,30 +59,56 @@ export function tabNotesToAlphaTex(notes: string, title: string): string {
 
   const normalizedBars = bars
     .filter((bar) => bar.length > 0)
-    .map((bar) =>
-      (bar.match(/\([^)]*\)|[^\s]+/g) ?? []).map(normalizeBeatToken).join(" "),
-    );
+    .map((bar, index) => {
+      const content = (bar.match(/\([^)]*\)|[^\s]+/g) ?? []).map(normalizeBeatToken).join(" ");
+      const safeBarName = settings.barNames?.[index]?.replace(/[\r\n"\\]/g, " ").trim();
+      return safeBarName ? `\\section "${safeBarName}"\n${content}` : content;
+    });
 
   const safeTitle = title.replace(/[\r\n"\\]/g, " ").trim() || "New Tab";
-  const firstBarStartsWithDuration = /^:\d+(?:\s|$)/.test(normalizedBars[0] ?? "");
+  const firstBarContent = (normalizedBars[0] ?? "").replace(/^\\section "[^"]*"\n/, "");
+  const firstBarStartsWithDuration = /^:\d+(?:\s|$)/.test(firstBarContent);
   const defaultDuration = firstBarStartsWithDuration ? "" : ":4 ";
-  return `\\title "${safeTitle}"\n.\n${defaultDuration}${normalizedBars.join(" | ")}`;
+  const metadata = [`\\title "${safeTitle}"`];
+
+  if (settings.bpm !== undefined) {
+    if (!Number.isInteger(settings.bpm) || settings.bpm < 20 || settings.bpm > 300) {
+      throw new Error("BPM must be an integer from 20 to 300.");
+    }
+    metadata.push(`\\tempo ${settings.bpm}`);
+  }
+
+  if (settings.timeSignature) {
+    const { numerator, denominator } = settings.timeSignature;
+    if (!Number.isInteger(numerator) || numerator < 1 || numerator > 12) {
+      throw new Error("Time signature numerator must be an integer from 1 to 12.");
+    }
+    metadata.push(`\\ts (${numerator} ${denominator})`);
+  }
+
+  return `${metadata.join("\n")}\n.\n${defaultDuration}${normalizedBars.join(" | ")}`;
 }
 
-export function visualTabGridToNotes(grid: ReadonlyArray<ReadonlyArray<string>>): string {
+export function visualTabGridToNotes(
+  grid: ReadonlyArray<ReadonlyArray<string>>,
+  stepsPerBar = VISUAL_TAB_STEPS_PER_BAR,
+): string {
   if (
     grid.length !== 6 ||
     grid.some((row) => row.length === 0 || row.length !== grid[0]?.length)
   ) {
     throw new Error("Visual tab input must have six equally sized strings.");
   }
+  if (!Number.isInteger(stepsPerBar) || stepsPerBar < 1) {
+    throw new Error("Steps per bar must be a positive integer.");
+  }
 
   const stepCount = grid[0]?.length ?? 0;
   const bars: string[] = [];
 
-  for (let barStart = 0; barStart < stepCount; barStart += VISUAL_TAB_STEPS_PER_BAR) {
+  for (let barStart = 0; barStart < stepCount; barStart += stepsPerBar) {
     const bar: string[] = [];
-    const barEnd = Math.min(barStart + VISUAL_TAB_STEPS_PER_BAR, stepCount);
+    const barEnd = Math.min(barStart + stepsPerBar, stepCount);
 
     for (let step = barStart; step < barEnd; step += 1) {
       const chord = grid.flatMap((row, stringIndex) => {

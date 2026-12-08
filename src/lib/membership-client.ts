@@ -1,5 +1,6 @@
 import type {
   MembershipPayment,
+  MembershipCheckoutDetails,
   MembershipPlan,
   MembershipSubscription,
 } from "@/lib/membership";
@@ -44,29 +45,38 @@ export function selectFreePlan(planId: string) {
   });
 }
 
-export function createPaypalOrder(planId: string) {
+export function createPaypalOrder(planId: string, checkoutDetails: MembershipCheckoutDetails) {
   return requestJson<{ orderId: string }>("/api/membership/paypal/order", {
     method: "POST",
-    body: JSON.stringify({ planId }),
+    body: JSON.stringify({ planId, checkoutDetails }),
   });
 }
 
 export function capturePaypalOrder(orderId: string) {
-  return requestJson<{ ok: true; subscriptionId: string; captureId: string }>(
+  return requestJson<{
+    ok: true;
+    subscriptionId: string;
+    captureId: string;
+    emailDelivery: { receiptSent: boolean; adminSent: boolean } | null;
+  }>(
     "/api/membership/paypal/capture",
     { method: "POST", body: JSON.stringify({ orderId }) },
   );
 }
 
-export function createPaypalSubscription(planId: string) {
+export function createPaypalSubscription(planId: string, checkoutDetails: MembershipCheckoutDetails) {
   return requestJson<{ subscriptionId: string; approveUrl: string | null; localId: string }>(
     "/api/membership/paypal/subscription",
-    { method: "POST", body: JSON.stringify({ planId }) },
+    { method: "POST", body: JSON.stringify({ planId, checkoutDetails }) },
   );
 }
 
 export function confirmPaypalSubscription(paypalSubscriptionId: string) {
-  return requestJson<{ status: string; active: boolean }>(
+  return requestJson<{
+    status: string;
+    active: boolean;
+    emailDelivery: { receiptSent: boolean; adminSent: boolean } | null;
+  }>(
     `/api/membership/paypal/subscription-status?paypalSubscriptionId=${encodeURIComponent(paypalSubscriptionId)}`,
   );
 }

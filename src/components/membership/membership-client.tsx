@@ -7,7 +7,12 @@ import { toast } from "sonner";
 
 import { useI18n } from "@/components/language-provider";
 import { GlassSurface } from "@/components/ui/glass-surface";
-import type { MembershipPayment, MembershipPlan, MembershipSubscription } from "@/lib/membership";
+import type {
+  MembershipCheckoutDetails,
+  MembershipPayment,
+  MembershipPlan,
+  MembershipSubscription,
+} from "@/lib/membership";
 import {
   cancelSubscription,
   capturePaypalOrder,
@@ -49,7 +54,15 @@ function loadPaypalSdk(clientId: string, currency: string): Promise<void> {
   });
 }
 
-export function MembershipClient({ isAuthenticated }: { isAuthenticated: boolean }) {
+export function MembershipClient({
+  isAuthenticated,
+  initialBuyerName,
+  initialBuyerEmail,
+}: {
+  isAuthenticated: boolean;
+  initialBuyerName: string;
+  initialBuyerEmail: string;
+}) {
   const searchParams = useSearchParams();
   const { t } = useI18n();
   const [plans, setPlans] = useState<MembershipPlan[]>([]);
@@ -59,6 +72,20 @@ export function MembershipClient({ isAuthenticated }: { isAuthenticated: boolean
   const [loading, setLoading] = useState(true);
   const [busyPlan, setBusyPlan] = useState<string | null>(null);
   const [payingPlanId, setPayingPlanId] = useState<string | null>(null);
+  const [checkoutPlanId, setCheckoutPlanId] = useState<string | null>(null);
+  const [checkoutDetails, setCheckoutDetails] = useState<MembershipCheckoutDetails>({
+    buyerName: initialBuyerName,
+    buyerEmail: initialBuyerEmail,
+    billingAddress: {
+      line1: "",
+      line2: null,
+      city: "",
+      region: "",
+      postalCode: "",
+      country: "",
+    },
+    marketingOptIn: false,
+  });
   const [sdkReady, setSdkReady] = useState(false);
   const paypalButtonsRef = useRef<HTMLDivElement | null>(null);
 
@@ -84,7 +111,13 @@ export function MembershipClient({ isAuthenticated }: { isAuthenticated: boolean
         // Returning from PayPal subscription approval — confirm against PayPal.
         if (searchParams.get("approved") === "1" && stateRes.subscription?.paypalSubscriptionId) {
           try {
-            await confirmPaypalSubscription(stateRes.subscription.paypalSubscriptionId);
+            const confirmation = await confirmPaypalSubscription(stateRes.subscription.paypalSubscriptionId);
+            if (
+              confirmation.emailDelivery &&
+              (!confirmation.emailDelivery.receiptSent || !confirmation.emailDelivery.adminSent)
+            ) {
+              toast.error(t("membership.emailDeliveryFailed"));
+            }
             const updated = await fetchSubscriptionState();
             setSubscription(updated.subscription);
             setPayments(updated.payments);
@@ -99,7 +132,7 @@ export function MembershipClient({ isAuthenticated }: { isAuthenticated: boolean
       })
       .catch((error) => toast.error((error as Error).message))
       .finally(() => setLoading(false));
-  }, [refresh, searchParams]);
+  }, [refresh, searchParams, t]);
 
   // Render PayPal one-time buttons for the selected plan.
   useEffect(() => {
@@ -111,15 +144,18 @@ export function MembershipClient({ isAuthenticated }: { isAuthenticated: boolean
         .Buttons({
           style: { layout: "vertical", color: "gold", shape: "pill", label: "paypal" },
           createOrder: async () => {
-            const { orderId } = await createPaypalOrder(planId);
+            const { orderId } = await createPaypalOrder(planId, checkoutDetails);
             return orderId;
           },
           onApprove: async (data: unknown) => {
             const orderId = String((data as { orderID?: string }).orderID ?? "");
             setBusyPlan(planId);
             try {
-              await capturePaypalOrder(orderId);
+              const result = await capturePaypalOrder(orderId);
               toast.success("Payment captured — membership active");
+              if (!result.emailDelivery?.receiptSent || !result.emailDelivery?.adminSent) {
+                toast.error(t("membership.emailDeliveryFailed"));
+              }
               const updated = await fetchSubscriptionState();
               setSubscription(updated.subscription);
               setPayments(updated.payments);
@@ -139,7 +175,7 @@ export function MembershipClient({ isAuthenticated }: { isAuthenticated: boolean
     } catch (error) {
       toast.error((error as Error).message);
     }
-  }, [payingPlanId, config, sdkReady]);
+  }, [payingPlanId, config, sdkReady, checkoutDetails, t]);
 
   async function handlePlanAction(plan: MembershipPlan) {
     if (!isAuthenticated) {
@@ -161,6 +197,12 @@ export function MembershipClient({ isAuthenticated }: { isAuthenticated: boolean
       }
       return;
     }
+    setCheckoutPlanId(plan.id);
+  }
+
+  async function beginCheckout() {
+    const plan = plans.find((item) => item.id === checkoutPlanId);
+    if (!plan) return;
     if (!config?.configured) {
       toast.error("PayPal is not configured yet (see PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET)");
       return;
@@ -168,7 +210,7 @@ export function MembershipClient({ isAuthenticated }: { isAuthenticated: boolean
     if (plan.billingInterval === "monthly") {
       setBusyPlan(plan.id);
       try {
-        const { approveUrl } = await createPaypalSubscription(plan.id);
+        const { approveUrl } = await createPaypalSubscription(plan.id, checkoutDetails);
         if (!approveUrl) throw new Error("PayPal did not return an approval link");
         window.location.assign(approveUrl);
       } catch (error) {
@@ -185,6 +227,13 @@ export function MembershipClient({ isAuthenticated }: { isAuthenticated: boolean
     } catch (error) {
       toast.error((error as Error).message);
     }
+  }
+
+  function updateCheckoutAddress(field: keyof MembershipCheckoutDetails["billingAddress"], value: string) {
+    setCheckoutDetails((current) => ({
+      ...current,
+      billingAddress: { ...current.billingAddress, [field]: value },
+    }));
   }
 
   async function handleCancel() {
@@ -249,6 +298,104 @@ export function MembershipClient({ isAuthenticated }: { isAuthenticated: boolean
           </button>
         ) : null}
       </GlassSurface>
+      ) : null}
+
+      {checkoutPlanId ? (
+        <GlassSurface className="panel glass-shine rounded-[1.75rem] p-5">
+          <div className="mb-4 flex items-start justify-between gap-3">
+            <div>
+              <div className="eyebrow">{t("membership.billingDetails")}</div>
+              <p className="mt-1 text-xs text-[var(--color-sand-2)]">{t("membership.billingDisclosure")}</p>
+            </div>
+            <button type="button" onClick={() => setCheckoutPlanId(null)} className="text-xs text-[var(--color-sand-2)] hover:text-white">
+              {t("common.cancel")}
+            </button>
+          </div>
+          <form
+            className="grid gap-3 sm:grid-cols-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void beginCheckout();
+            }}
+          >
+            <label className="text-xs font-semibold">
+              {t("membership.buyerName")}
+              <input
+                autoComplete="name"
+                required
+                maxLength={120}
+                value={checkoutDetails.buyerName}
+                onChange={(event) => setCheckoutDetails((current) => ({ ...current, buyerName: event.target.value }))}
+                className="mt-1 w-full rounded-lg border border-white/15 bg-black/20 px-3 py-2"
+              />
+            </label>
+            <label className="text-xs font-semibold">
+              {t("membership.buyerEmail")}
+              <input
+                autoComplete="email"
+                type="email"
+                required
+                maxLength={254}
+                value={checkoutDetails.buyerEmail}
+                onChange={(event) => setCheckoutDetails((current) => ({ ...current, buyerEmail: event.target.value }))}
+                className="mt-1 w-full rounded-lg border border-white/15 bg-black/20 px-3 py-2"
+              />
+            </label>
+            <label className="text-xs font-semibold sm:col-span-2">
+              {t("membership.addressLine1")}
+              <input
+                autoComplete="address-line1"
+                required
+                maxLength={150}
+                value={checkoutDetails.billingAddress.line1}
+                onChange={(event) => updateCheckoutAddress("line1", event.target.value)}
+                className="mt-1 w-full rounded-lg border border-white/15 bg-black/20 px-3 py-2"
+              />
+            </label>
+            <label className="text-xs font-semibold sm:col-span-2">
+              {t("membership.addressLine2")}
+              <input
+                autoComplete="address-line2"
+                maxLength={150}
+                value={checkoutDetails.billingAddress.line2 ?? ""}
+                onChange={(event) => updateCheckoutAddress("line2", event.target.value)}
+                className="mt-1 w-full rounded-lg border border-white/15 bg-black/20 px-3 py-2"
+              />
+            </label>
+            <label className="text-xs font-semibold">
+              {t("membership.city")}
+              <input autoComplete="address-level2" required maxLength={100} value={checkoutDetails.billingAddress.city} onChange={(event) => updateCheckoutAddress("city", event.target.value)} className="mt-1 w-full rounded-lg border border-white/15 bg-black/20 px-3 py-2" />
+            </label>
+            <label className="text-xs font-semibold">
+              {t("membership.region")}
+              <input autoComplete="address-level1" required maxLength={100} value={checkoutDetails.billingAddress.region} onChange={(event) => updateCheckoutAddress("region", event.target.value)} className="mt-1 w-full rounded-lg border border-white/15 bg-black/20 px-3 py-2" />
+            </label>
+            <label className="text-xs font-semibold">
+              {t("membership.postalCode")}
+              <input autoComplete="postal-code" required maxLength={30} value={checkoutDetails.billingAddress.postalCode} onChange={(event) => updateCheckoutAddress("postalCode", event.target.value)} className="mt-1 w-full rounded-lg border border-white/15 bg-black/20 px-3 py-2" />
+            </label>
+            <label className="text-xs font-semibold">
+              {t("membership.countryCode")}
+              <input autoComplete="country" required minLength={2} maxLength={2} pattern="[A-Za-z]{2}" value={checkoutDetails.billingAddress.country} onChange={(event) => updateCheckoutAddress("country", event.target.value.toUpperCase())} className="mt-1 w-full rounded-lg border border-white/15 bg-black/20 px-3 py-2 uppercase" />
+            </label>
+            <label className="flex items-start gap-2 text-xs text-[var(--color-sand-2)] sm:col-span-2">
+              <input
+                type="checkbox"
+                checked={checkoutDetails.marketingOptIn}
+                onChange={(event) => setCheckoutDetails((current) => ({ ...current, marketingOptIn: event.target.checked }))}
+                className="mt-0.5 accent-[var(--color-brass)]"
+              />
+              <span>{t("membership.marketingConsent")}</span>
+            </label>
+            <button
+              type="submit"
+              disabled={busyPlan === checkoutPlanId}
+              className="rounded-xl bg-[var(--color-brass)] px-4 py-2.5 text-xs font-black uppercase tracking-widest text-black transition hover:brightness-110 disabled:opacity-40 sm:col-span-2"
+            >
+              {busyPlan === checkoutPlanId ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : t("membership.continueToPayment")}
+            </button>
+          </form>
+        </GlassSurface>
       ) : null}
 
       {/* Plans */}
