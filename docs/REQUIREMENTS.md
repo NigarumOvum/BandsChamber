@@ -370,8 +370,14 @@
   Production Studio’s keyboard icon opens its shortcuts dialog, and other
   pages can provide their own controls without sharing Studio shortcuts.
 - FR-103 Production Studio omits the Song workspace eyebrow/title/description
-  row. Shared Production and Filter by band render inside one initially open
-  card, keeping project selection and band filters together.
+  row. Shared Production and Filter by band render in one always-visible,
+  non-collapsible panel, with band filters to the left of the New Band action
+  in the panel header.
+- FR-104 Admins can create registered users with temporary passwords and
+  deactivate/reactivate non-admin accounts from Account. Creation requires
+  email verification; deactivation revokes sessions and blocks sign-in while
+  preserving user data. Confirmation is required, and admins cannot deactivate
+  themselves or another admin.
 
 ## Non-functional requirements
 

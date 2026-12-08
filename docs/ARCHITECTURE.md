@@ -53,17 +53,17 @@ Any new API route must gate private data and mutations (see §5).
 |---|---|---|
 | `/` | Public Music Toolkit hub (Harmony tab + Progressions section below, lazy `dynamic(ssr:false)`) | public |
 | `/music-toolkit`, `/theory-lab`, `/progressions`, `/musician-helpers` | Redirect aliases to `/` | public |
-| `/production-studio?tab=notation\|audio\|lyrics` (+ `song`) | Studio hub shell + song catalog + studio modal; compact layout with band filters in Shared Production card | login |
+| `/production-studio?tab=notation\|audio\|lyrics` (+ `song`) | Studio hub shell + song catalog + studio modal; band filters sit beside the New Band action in the Shared Production header | login |
 | `/tab-studio`, `/daw`, `/lyrics-library`, `/song-studio` | Redirect aliases to `/production-studio?tab=…` | login |
 | `/prompt-library` | Prompt templates + runner (full-width library, top-right Create Prompt modal editor, color-enriched details modal) | login |
 | `/membership` | Public plan catalog; signed-in users can manage membership and payments | public catalog; account actions require login |
-| `/account` | Profile, security, registered-user management | login |
+| `/account` | Profile and security; admin-only registered-user management | login |
 | `/login`, `/register`, `/forgot-password`, `/reset-password`, `/verify-email` | Auth flows | logged-in users redirect to `/` |
 
 ## 3. Data model (one Turso DB, tables auto-created + `ensureColumn` migrations)
 
 **Auth** (`src/lib/auth.ts`): Better Auth tables `user` (name/email,
-`emailVerified`, `emailVerifiedAt`, `isAdmin`), `session` (30-day, `httpOnly`
+`emailVerified`, `emailVerifiedAt`, `isAdmin`, `isActive`), `session` (30-day, `httpOnly`
 cookie `better-auth.session_token`), `account` (credential provider; scrypt
 `salt:hash` password), `verification` (Better Auth reset-token material); plus
 app tables `app_email_token` (confirmation 24 h / reset 30 min, sha256,
@@ -98,6 +98,11 @@ Pro $9.99 mo / Lifetime $149), `membership_subscriptions`
 - `isAdmin` flag **or** bootstrap email (`BOOTSTRAP_ADMIN_EMAILS`) ⇒ admin.
   `app_page_access` and its admin API remain for legacy record compatibility,
   but page grants no longer gate public pages, Studio tabs, or prompt runs.
+- Only active users can authenticate or use authenticated pages/APIs. Admins
+  can create regular accounts with temporary passwords and deactivate/reactivate
+  non-admin users; deactivation revokes sessions but preserves account-owned
+  songs, projects, and membership records. Admins cannot deactivate themselves
+  or another admin.
 - The proxy permits public page routes and the Membership catalog endpoints,
   while redirecting anonymous requests to private pages and APIs. API handlers
   still enforce user/admin authorization for private data and mutations.
@@ -150,6 +155,10 @@ Pro $9.99 mo / Lifetime $149), `membership_subscriptions`
   change (current-password gated, rotates other sessions); email change
   confirms via link to the **new** address (`/account?email-change=`);
   logged-out change via email + current password (`/api/auth/change-password`).
+- **Admin user management**: `/account` lists registered users for admins.
+  Admins create users with a temporary password (email verification is still
+  required) and can deactivate/reactivate non-admin accounts with confirmation;
+  deactivation revokes sessions without deleting user data.
 - **Songs**: catalog (owned + project-shared) → detail → sections/layers/
   partitures → modal tabs (lyrics / DAW / notation) → band assignment.
   The Songs Library sidebar groups songs by band, sorts band/song names

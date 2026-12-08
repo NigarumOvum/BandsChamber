@@ -17,6 +17,7 @@ import {
   requestPasswordReset,
   resetPassword,
   setAuthDbClientForTests,
+  setRegisteredUserActive,
   updateRegisteredUserAccess,
 } from "@/lib/auth";
 import {
@@ -37,6 +38,24 @@ async function registerAndVerify(email: string, password = "password123") {
   expect(token).toBeTruthy();
   await confirmEmail(token!);
   return result.user;
+}
+
+async function getBootstrapAdmin() {
+  const result = await db.execute(
+    "select id, email, name, emailVerifiedAt, isActive from user where email = ? limit 1",
+    [BOOTSTRAP_ADMIN_EMAIL],
+  );
+  const existing = result.rows[0] as Record<string, unknown> | undefined;
+  return existing
+    ? {
+        id: String(existing.id),
+        email: String(existing.email),
+        name: (existing.name as string | null) ?? null,
+        emailVerifiedAt: (existing.emailVerifiedAt as string | null) ?? null,
+        isAdmin: true,
+        isActive: Number(existing.isActive ?? 1) !== 0,
+      }
+    : registerAndVerify(BOOTSTRAP_ADMIN_EMAIL);
 }
 
 beforeAll(() => {
@@ -131,6 +150,56 @@ describe("logged-in password change", () => {
   });
 });
 
+describe("registered user activation", () => {
+  it("deactivates access and sessions, then permits sign-in after reactivation", async () => {
+    const admin = await getBootstrapAdmin();
+    const user = await registerAndVerify("deactivation@example.com");
+    await loginUser({ email: user.email, password: "password123" });
+
+    await setRegisteredUserActive({
+      targetUserId: user.id,
+      isActive: false,
+      actingUserId: admin.id,
+    });
+
+    const inactiveUser = await db.execute("select isActive from user where id = ?", [user.id]);
+    expect(Number((inactiveUser.rows[0] as Record<string, unknown>).isActive)).toBe(0);
+    const revokedSessions = await db.execute("select count(*) as c from session where userId = ?", [user.id]);
+    expect(Number((revokedSessions.rows[0] as Record<string, unknown>).c)).toBe(0);
+    await expect(loginUser({ email: user.email, password: "password123" })).rejects.toThrow(
+      "Invalid email or password",
+    );
+
+    await setRegisteredUserActive({
+      targetUserId: user.id,
+      isActive: true,
+      actingUserId: admin.id,
+    });
+    const reactivatedUser = await loginUser({ email: user.email, password: "password123" });
+    expect(reactivatedUser.isActive).toBe(true);
+  });
+
+  it("prevents deactivating an admin or the acting user's own account", async () => {
+    const admin = await getBootstrapAdmin();
+    const user = await registerAndVerify("self-deactivation@example.com");
+
+    await expect(
+      setRegisteredUserActive({
+        targetUserId: admin.id,
+        isActive: false,
+        actingUserId: user.id,
+      }),
+    ).rejects.toThrow("Admin accounts cannot be deactivated");
+    await expect(
+      setRegisteredUserActive({
+        targetUserId: user.id,
+        isActive: false,
+        actingUserId: user.id,
+      }),
+    ).rejects.toThrow("You cannot deactivate your own account");
+  });
+});
+
 describe("page access + paid plan unlock", () => {
   it("defaults to no access for regular users and honors admin grants", async () => {
     const user = await registerAndVerify("grants@example.com");
@@ -147,7 +216,7 @@ describe("page access + paid plan unlock", () => {
   });
 
   it("bootstrap admin emails always have full access", async () => {
-    const admin = await registerAndVerify(BOOTSTRAP_ADMIN_EMAIL);
+    const admin = await getBootstrapAdmin();
     expect(admin.isAdmin).toBe(true);
     expect(await ensureUserCanAccessPage(admin, "prompt-library")).toBe(true);
   });

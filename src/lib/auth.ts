@@ -2,6 +2,7 @@ import { createClient } from "@libsql/client";
 import { LibsqlDialect, type LibsqlDialectConfig } from "@libsql/kysely-libsql";
 import { dash } from "@better-auth/infra";
 import { APIError, betterAuth } from "better-auth";
+import { createAuthMiddleware } from "better-auth/api";
 import { getSessionCookie } from "better-auth/cookies";
 import { nextCookies } from "better-auth/next-js";
 import { headers } from "next/headers";
@@ -25,6 +26,7 @@ export type AuthUser = {
   name: string | null;
   emailVerifiedAt: string | null;
   isAdmin: boolean;
+  isActive: boolean;
 };
 
 export type AuthSession = {
@@ -39,6 +41,7 @@ export type RegisteredUserAccess = {
   name: string | null;
   emailVerifiedAt: string | null;
   isAdmin: boolean;
+  isActive: boolean;
   pageAccess: Record<ManagedPageKey, boolean>;
 };
 
@@ -219,7 +222,37 @@ function createAuthInstance(client: ReturnType<typeof createClient>) {
           required: false,
           input: false,
         },
+        isActive: {
+          type: "boolean",
+          required: false,
+          defaultValue: true,
+          input: false,
+        },
       },
+    },
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/sign-in/email" || !ctx.body || typeof ctx.body !== "object") {
+          return;
+        }
+
+        const email = (ctx.body as { email?: unknown }).email;
+        if (typeof email !== "string") {
+          return;
+        }
+
+        const result = await client.execute({
+          sql: "select isActive from user where email = ? limit 1",
+          args: [normalizeEmail(email)],
+        });
+        const user = result.rows[0] as Record<string, unknown> | undefined;
+        if (user && Number(user.isActive ?? 1) === 0) {
+          throw APIError.from("UNAUTHORIZED", {
+            code: "INVALID_EMAIL_OR_PASSWORD",
+            message: "Invalid email or password",
+          });
+        }
+      }),
     },
     emailAndPassword: {
       enabled: true,
@@ -355,6 +388,7 @@ async function ensureAuthSchema() {
       emailVerifiedAt text,
       image text,
       isAdmin integer NOT NULL DEFAULT 0,
+      isActive integer NOT NULL DEFAULT 1,
       createdAt text NOT NULL,
       updatedAt text NOT NULL
     )
@@ -362,6 +396,7 @@ async function ensureAuthSchema() {
   await db.execute(`CREATE UNIQUE INDEX IF NOT EXISTS user_email_idx ON user (email)`);
   await ensureColumn("user", "emailVerifiedAt", "text");
   await ensureColumn("user", "isAdmin", "integer NOT NULL DEFAULT 0");
+  await ensureColumn("user", "isActive", "integer NOT NULL DEFAULT 1");
 
   await db.execute(`
     CREATE TABLE IF NOT EXISTS session (
@@ -552,6 +587,7 @@ function mapAuthUser(row: Record<string, unknown>): AuthUser {
     name: (row.name as string | null) ?? null,
     emailVerifiedAt: toIsoString(row.emailVerifiedAt) ?? toIsoString(row.email_verified_at),
     isAdmin: resolveIsAdmin(email, Boolean(row.isAdmin ?? row.is_admin)),
+    isActive: row.isActive === undefined ? true : Boolean(Number(row.isActive)),
   };
 }
 
@@ -562,6 +598,7 @@ function mapBetterAuthUser(user: Record<string, unknown>): AuthUser {
     name: (user.name as string | null) ?? null,
     emailVerifiedAt: toIsoString(user.emailVerifiedAt) ?? (user.emailVerified ? isoNow() : null),
     isAdmin: resolveIsAdmin(String(user.email), Boolean(user.isAdmin)),
+    isActive: user.isActive === undefined ? true : Boolean(Number(user.isActive)),
   };
 }
 
@@ -622,7 +659,11 @@ export async function getCurrentUser() {
   }
   await ensureAuthTables();
   const session = await getAuth().api.getSession({ headers: requestHeaders });
-  return session ? mapBetterAuthUser(session.user as unknown as Record<string, unknown>) : null;
+  if (!session) {
+    return null;
+  }
+  const user = mapBetterAuthUser(session.user as unknown as Record<string, unknown>);
+  return user.isActive ? user : null;
 }
 
 export async function requireCurrentUser() {
@@ -635,7 +676,12 @@ export async function requireCurrentUser() {
 
 export async function getApiSession(request: Request) {
   await ensureAuthTables();
-  return getAuth().api.getSession({ headers: request.headers });
+  const session = await getAuth().api.getSession({ headers: request.headers });
+  if (!session) {
+    return null;
+  }
+  const user = mapBetterAuthUser(session.user as unknown as Record<string, unknown>);
+  return user.isActive ? session : null;
 }
 
 export async function requireApiUser(request: Request) {
@@ -672,7 +718,7 @@ export async function listRegisteredUsersWithAccess() {
   const db = getAuthClient();
   const [usersResult, accessResult] = await Promise.all([
     db.execute({
-      sql: "select id, email, name, emailVerified, emailVerifiedAt, isAdmin from user order by isAdmin desc, email asc",
+      sql: "select id, email, name, emailVerified, emailVerifiedAt, isAdmin, isActive from user order by isAdmin desc, isActive desc, email asc",
     }),
     db.execute({
       sql: "select user_id, page_key, can_access from app_page_access",
@@ -702,9 +748,55 @@ export async function listRegisteredUsersWithAccess() {
       name: user.name,
       emailVerifiedAt: user.emailVerifiedAt,
       isAdmin: user.isAdmin,
+      isActive: user.isActive,
       pageAccess,
     } satisfies RegisteredUserAccess;
   });
+}
+
+export async function setRegisteredUserActive(options: {
+  targetUserId: string;
+  isActive: boolean;
+  actingUserId: string;
+}) {
+  await ensureAuthTables();
+  const db = getAuthClient();
+  const targetResult = await db.execute({
+    sql: "select id, email, isAdmin from user where id = ? limit 1",
+    args: [options.targetUserId],
+  });
+  const target = targetResult.rows[0] as Record<string, unknown> | undefined;
+  if (!target) {
+    throw new Error("User not found");
+  }
+
+  if (resolveIsAdmin(String(target.email), Boolean(target.isAdmin))) {
+    throw new Error("Admin accounts cannot be deactivated");
+  }
+
+  if (!options.isActive && options.targetUserId === options.actingUserId) {
+    throw new Error("You cannot deactivate your own account");
+  }
+
+  const now = isoNow();
+  if (options.isActive) {
+    await db.execute({
+      sql: "update user set isActive = 1, updatedAt = ? where id = ?",
+      args: [now, options.targetUserId],
+    });
+    return;
+  }
+
+  await db.batch([
+    {
+      sql: "update user set isActive = 0, updatedAt = ? where id = ?",
+      args: [now, options.targetUserId],
+    },
+    {
+      sql: "delete from session where userId = ?",
+      args: [options.targetUserId],
+    },
+  ], "write");
 }
 
 export async function updateRegisteredUserProfile(options: {

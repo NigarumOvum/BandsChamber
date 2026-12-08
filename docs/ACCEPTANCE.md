@@ -82,7 +82,10 @@
   (`better-auth.session_token`, single-use verify/reset ledger); legacy
   `app_user` rows are migrated with the same ids so membership and songs stay
   attached; account remains private and registered-user name edits work.
-  (FR-001–FR-010, FR-090, FR-100)
+  Admins can create users with temporary passwords, and deactivate/reactivate
+  non-admin accounts with confirmation; deactivation revokes sessions, blocks
+  sign-in, and preserves account data. Self/admin deactivation is rejected.
+  (FR-001–FR-010, FR-090, FR-100, FR-104)
 - **PWA/i18n**: installable from a production build using the footer affordance
   (no Install App control in the sticky navbar); offline reload shows
   pill + shell; locale switch translates chrome + music strings and persists
@@ -141,14 +144,15 @@
   link appears only for `b.pdrn.rdz@gmail.com`. (FR-100–FR-101)
 - **Production Studio compact UI**: the Song workspace title/description row is
   absent; the navbar keyboard action opens the Studio shortcuts dialog; Shared
-  Production and Filter by band are inside one initially open card.
+  Production and Filter by band are inside one always-visible,
+  non-collapsible panel, with band filters to the left of the New Band action.
   (FR-102–FR-103)
 
 ## MVP definition (agreed)
 
 **MVP = all currently implemented features, monetization free-first.**
 
-MVP is done when every FR-001–FR-103 passes with:
+MVP is done when every FR-001–FR-104 passes with:
 
 1. PayPal **sandbox or unconfigured** (paid buttons degrade gracefully to
    "not configured"); live payments are Phase 2.
