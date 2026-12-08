@@ -56,9 +56,12 @@ const nextConfig: NextConfig = {
   /* config options here */
   turbopack: {},
   webpack(config) {
+    config.output.hashFunction = "sha256";
     config.plugins.push(
       new AlphaTabWebPackPlugin({
-        assetOutputDir: "public/alphatab",
+        // Static AlphaTab assets are versioned under public/alphatab. Avoid
+        // re-emitting them from every Next compiler during Vercel builds.
+        assetOutputDir: false,
       }),
     );
     return config;

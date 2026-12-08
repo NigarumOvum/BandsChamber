@@ -29,8 +29,10 @@
 - **Audio**: raw Web Audio (synth voices, Karplus-Strong plucks, metronome,
   MIDI scheduler) + optional real-sample engine (`src/lib/music/sample-engine.ts`,
   files under `public/samples/`, CDN via `NEXT_PUBLIC_SAMPLE_BASE_URL`) +
-  alphaTab score playback (`@coderline/alphatab`, worker/worklet assets emitted
-  under ignored `public/alphatab/`)
+  alphaTab score playback (`@coderline/alphatab`; worker/worklet assets are
+  bundled, while versioned font and SoundFont files are served from
+  `public/alphatab/`). Production Webpack output uses SHA-256 hashing to avoid
+  WASM hash corruption during concurrent Next.js compiler runs on Vercel.
 - **AI prompts**: local Ollama (`OLLAMA_BASE_URL`, default `llama3.1:8b`);
   both env vars are optional and not stored on Vercel (production falls back
   to the localhost defaults unless a remote server is configured)
