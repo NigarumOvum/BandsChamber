@@ -5,14 +5,26 @@ import { useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { toast } from "sonner";
 
+import { useI18n } from "@/components/language-provider";
+
 export function LogoutButton() {
   const router = useRouter();
+  const { t } = useI18n();
 
   async function handleLogout() {
     const response = await fetch("/api/auth/logout", { method: "POST" });
     if (!response.ok) {
       toast.error("Failed to log out");
       return;
+    }
+
+    try {
+      if ("caches" in window) {
+        await window.caches.delete("apis");
+      }
+    } catch (error) {
+      console.error("Could not clear cached API responses after logout", error);
+      toast.error(t("account.cacheClearFailed"));
     }
 
     router.replace("/login");

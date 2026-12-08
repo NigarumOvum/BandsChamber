@@ -15,12 +15,13 @@ export async function POST(request: Request) {
     if (limited) return limited;
 
     const verificationUrl = await resendEmailConfirmation(body.email || "");
+    const fallbackUrl = process.env.NODE_ENV === "production" ? null : verificationUrl;
     return jsonResponse({
       ok: true,
-      message: verificationUrl
+      message: fallbackUrl
         ? "Email delivery is paused — use the link below to confirm instead."
         : "If the email exists, a confirmation message has been sent.",
-      verificationUrl,
+      ...(fallbackUrl ? { verificationUrl: fallbackUrl } : {}),
     });
   } catch (error) {
     return errorResponse((error as Error).message || "Failed to resend confirmation", 400);

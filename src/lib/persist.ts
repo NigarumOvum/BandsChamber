@@ -5,9 +5,8 @@ import { useEffect, useRef, useState } from "react";
 /**
  * Shared per-user localStorage persistence.
  *
- * Every page in the app requires login, so all local drafts/preferences are
- * namespaced per user (`mt:<userId>:<key>`). Legacy global keys are adopted
- * once (migrated into the user namespace) so existing users keep their data.
+ * Browser state is namespaced per user (`mt:<userId>:<key>`) when an
+ * authenticated user id is available. Legacy global keys are migrated once.
  */
 
 let cachedUserId: string | null | undefined;
@@ -98,7 +97,7 @@ export function removeStored(key: string): void {
 }
 
 type PersistentOptions = {
-  /** Logged-in user id. Writes pause until known; legacy global key is used for first paint. */
+  /** Logged-in user id. Writes pause until known; legacy values are migrated. */
   userId?: string | null;
   /** Debounce for writes (ms). Defaults to 600. */
   debounceMs?: number;
@@ -106,9 +105,9 @@ type PersistentOptions = {
 
 /**
  * useState backed by per-user localStorage.
- * - First paint reads the legacy global key (instant, SSR-safe).
- * - Once `userId` is known, adopts the namespaced value if present,
- *   otherwise seeds it from the current value (one-time migration).
+ * - Server and first client render use the same initial value.
+ * - After mount, adopts the namespaced value if present, otherwise migrates
+ *   the legacy global key once the user id is known.
  * - Every change is written back debounced.
  */
 export function usePersistentState<T>(
@@ -117,9 +116,9 @@ export function usePersistentState<T>(
   opts: PersistentOptions = {},
 ): [T, React.Dispatch<React.SetStateAction<T>>] {
   const { userId = null, debounceMs = 600 } = opts;
-  const [value, setValue] = useState<T>(() => readStored(baseKey, initial));
+  const [value, setValue] = useState<T>(initial);
   const valueRef = useRef(value);
-  const adoptedRef = useRef<string | null>(null);
+  const loadedKeyRef = useRef<string | null | undefined>(undefined);
 
   useEffect(() => {
     valueRef.current = value;
@@ -128,19 +127,23 @@ export function usePersistentState<T>(
   const namespacedKey = userId ? userKey(userId, baseKey) : null;
 
   useEffect(() => {
-    if (!namespacedKey || adoptedRef.current === namespacedKey) return;
-    adoptedRef.current = namespacedKey;
-    const existing = readStored<T | null>(namespacedKey, null);
+    if (loadedKeyRef.current === namespacedKey) return;
+    loadedKeyRef.current = namespacedKey;
+    const existing = namespacedKey ? readStored<T | null>(namespacedKey, null) : null;
     if (existing !== null) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Restore the saved value after hydration.
       setValue(existing);
     } else {
-      writeStored(namespacedKey, valueRef.current);
+      const legacyValue = readStored(baseKey, initial);
+      setValue(legacyValue);
+      if (namespacedKey) {
+        writeStored(namespacedKey, legacyValue);
+      }
     }
-  }, [namespacedKey]);
+  }, [baseKey, initial, namespacedKey]);
 
   useEffect(() => {
-    if (!namespacedKey) return;
+    if (!namespacedKey || loadedKeyRef.current !== namespacedKey) return;
     const timer = window.setTimeout(() => writeStored(namespacedKey, valueRef.current), debounceMs);
     return () => window.clearTimeout(timer);
   }, [namespacedKey, value, debounceMs]);

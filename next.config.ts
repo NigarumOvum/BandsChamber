@@ -8,8 +8,19 @@ const withPWA = withPWAInit({
   aggressiveFrontEndNavCaching: true,
   reloadOnOnline: true,
   disable: process.env.NODE_ENV === "development",
+  extendDefaultRuntimeCaching: true,
   workboxOptions: {
+    importScripts: ["clear-api-cache.js"],
     disableDevLogs: true,
+    runtimeCaching: [
+      {
+        urlPattern: ({ sameOrigin, url: { pathname } }) =>
+          sameOrigin && pathname.startsWith("/api/"),
+        method: "GET",
+        handler: "NetworkOnly",
+        options: { cacheName: "apis" },
+      },
+    ],
   },
 });
 

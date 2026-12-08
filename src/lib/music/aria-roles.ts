@@ -1,10 +1,12 @@
+import type { ButtonHTMLAttributes, HTMLAttributes } from "react";
+
 // ── ARIA Roles for Music Components ──────────────────────────────────────────
 
 /**
  * ARIA roles and labels for music components:
  * - Piano keyboard: role="group" with labeled keys
  * - Fretboard: role="grid" with cell labels
- * - DAW timeline: role="log" with playhead position
+ * - Timeline: a labeled group without continuous live announcements
  * - Drum sequencer: role="grid" with step labels
  */
 
@@ -13,7 +15,7 @@ export function getPianoKeyProps(
   octave: number,
   isBlack: boolean,
   isActive: boolean
-): React.HTMLAttributes<HTMLButtonElement> {
+): ButtonHTMLAttributes<HTMLButtonElement> {
   return {
     role: "button",
     "aria-label": `${note}${octave}${isBlack ? " (black key)" : " (white key)"}`,
@@ -22,7 +24,7 @@ export function getPianoKeyProps(
   };
 }
 
-export function getPianoKeyboardProps(): React.HTMLAttributes<HTMLDivElement> {
+export function getPianoKeyboardProps(): HTMLAttributes<HTMLDivElement> {
   return {
     role: "group",
     "aria-label": "Piano keyboard",
@@ -32,7 +34,7 @@ export function getPianoKeyboardProps(): React.HTMLAttributes<HTMLDivElement> {
 export function getFretboardProps(
   instrument: string,
   tuning: string
-): React.HTMLAttributes<HTMLDivElement> {
+): HTMLAttributes<HTMLDivElement> {
   return {
     role: "grid",
     "aria-label": `${instrument} fretboard (${tuning} tuning)`,
@@ -44,7 +46,7 @@ export function getFretCellProps(
   fret: number,
   note: string,
   isActive: boolean
-): React.HTMLAttributes<HTMLButtonElement> {
+): ButtonHTMLAttributes<HTMLButtonElement> {
   return {
     role: "gridcell",
     "aria-label": `String ${string + 1}, fret ${fret}: ${note}`,
@@ -53,42 +55,67 @@ export function getFretCellProps(
   };
 }
 
-export function getTimelineProps(
-  currentBeat: number,
-  totalBeats: number,
-  bpm: number
-): React.HTMLAttributes<HTMLDivElement> {
+export function getTimelineProps(label: string): HTMLAttributes<HTMLDivElement> {
   return {
-    role: "log",
-    "aria-label": `DAW timeline: beat ${Math.floor(currentBeat)} of ${totalBeats} at ${bpm} BPM`,
-    "aria-live": "polite",
-    "aria-atomic": "false",
+    role: "group",
+    "aria-label": label,
   };
 }
 
-export function getDrumGridProps(): React.HTMLAttributes<HTMLDivElement> {
+export function getDrumGridProps(label: string): HTMLAttributes<HTMLDivElement> {
   return {
     role: "grid",
-    "aria-label": "Drum pattern sequencer",
+    "aria-label": label,
   };
 }
 
 export function getDrumStepProps(
-  step: number,
-  drum: string,
-  isActive: boolean
-): React.HTMLAttributes<HTMLButtonElement> {
+  label: string,
+  isActive: boolean,
+  isFocusable: boolean,
+): ButtonHTMLAttributes<HTMLButtonElement> {
   return {
-    role: "gridcell",
-    "aria-label": `${drum} step ${step + 1}${isActive ? " (active)" : ""}`,
+    "aria-label": label,
     "aria-pressed": isActive,
-    tabIndex: 0,
+    tabIndex: isFocusable ? 0 : -1,
+  };
+}
+
+export function getGridPositionAfterArrowKey(
+  position: { row: number; column: number },
+  key: string,
+  rowCount: number,
+  columnCount: number,
+): { row: number; column: number } | null {
+  if (rowCount < 1 || columnCount < 1) return null;
+
+  const next = { ...position };
+  switch (key) {
+    case "ArrowUp":
+      next.row -= 1;
+      break;
+    case "ArrowDown":
+      next.row += 1;
+      break;
+    case "ArrowLeft":
+      next.column -= 1;
+      break;
+    case "ArrowRight":
+      next.column += 1;
+      break;
+    default:
+      return null;
+  }
+
+  return {
+    row: Math.max(0, Math.min(rowCount - 1, next.row)),
+    column: Math.max(0, Math.min(columnCount - 1, next.column)),
   };
 }
 
 export function getProgressionListProps(
   chordCount: number
-): React.HTMLAttributes<HTMLUListElement> {
+): HTMLAttributes<HTMLUListElement> {
   return {
     role: "list",
     "aria-label": `Chord progression (${chordCount} chords)`,
@@ -99,7 +126,7 @@ export function getChordButtonProps(
   chord: string,
   index: number,
   isActive: boolean
-): React.ButtonHTMLAttributes<HTMLButtonElement> {
+): ButtonHTMLAttributes<HTMLButtonElement> {
   return {
     role: "button",
     "aria-label": `Chord ${index + 1}: ${chord}`,

@@ -40,7 +40,8 @@
 - **UI extended** (2026-11-21): Piano Roll Editor for MIDI note creation;
   Chord Diagram Generator for fretboard visualization; Waveform Visualizer
   for real-time audio; Song Structure Timeline for arrangement; Theme Toggle
-  with system preference detection; Mobile Responsive CSS utilities;
+  with system preference detection; persisted theme and locale preferences
+  hydrate without server/client markup mismatches; Mobile Responsive CSS utilities;
   Progression Timeline with playhead. (FR-067–FR-073)
 - **Data & Analytics** (2026-11-21): Song Statistics Dashboard shows keys/
   genres/bands distribution; Practice Session Tracking logs and displays
@@ -70,7 +71,8 @@
   find it (active-filter and result counts shown, clear-all works) → modal
   lyrics/notation modal tabs open → grid↔ASCII round-trip (grid zoom and
   playhead bar/beat readout work) → band assign → collaborator sees the
-  shared song. (FR-020–FR-028, FR-089)
+  shared song. Song parts and collaborator membership are written in batches,
+  not one database round trip per row. (FR-020–FR-028, FR-089, NFR-001)
 - **Audio DAW**: `/daw` is visible to signed-in users and offers Solo, band,
   and song project scopes. Saving and reloading restores MIDI notes and
   arrangement settings; band/song writes respect collaborator edit access.
@@ -93,8 +95,10 @@
   (FR-001–FR-010, FR-090, FR-100, FR-104)
 - **PWA/i18n**: installable from a production build using the footer affordance
   (no Install App control in the sticky navbar); offline reload shows
-  pill + shell; locale switch translates chrome + music strings and persists
-  per user; footer links/CTAs resolve. (FR-037–FR-040, FR-099)
+  pill + shell; `/api/` responses are never served from Cache Storage and the
+  legacy API cache is cleared on logout and service-worker activation; locale
+  switch translates chrome + music strings and persists per user; footer
+  links/CTAs resolve. (FR-037–FR-040, FR-099)
 - **UI / glass**: navbar, footer, page panels, dashboard & collapsible cards,
   sidebars, form fields, list rows, and modals all show the liquid-glass
   refraction layer over the existing glass CSS; on Safari/Firefox surfaces
@@ -187,6 +191,17 @@
 - **Band accent readability**: no Production Studio text or band/project label
   uses the selected band's custom color. Band color remains available for
   non-text accents and primary action outlines. (FR-110)
+- **SEO crawlability**: `/` and `/membership` have unique canonical metadata
+  and are the only sitemap entries; other pages inherit noindex, `robots.txt`
+  blocks `/api/`, and production canonical URLs resolve from site configuration.
+  Vercel Analytics loads only on Vercel deployments. (FR-114, NFR-009)
+- **Music widget accessibility**: drum grids expose localized labels and
+  pressed states, keep one tab stop, and move focus in four arrow-key
+  directions; timeline chord content is a labeled list and playback updates do
+  not use a live region. (FR-115, NFR-011)
+- **Project list performance**: project member and song-count reads are scoped
+  to the visible project set and supported by lookup indexes, with no
+  per-project query loop. (NFR-010)
 
 ## MVP definition (agreed)
 

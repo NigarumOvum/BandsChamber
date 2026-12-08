@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef, useId } from "react";
+import type { KeyboardEvent } from "react";
 import { Drum, Guitar, Music2, Piano } from "lucide-react";
 
 import { InfoTooltip } from "@/components/info-tooltip";
@@ -9,6 +10,11 @@ import { useI18n } from "@/components/language-provider";
 import { AVAILABLE_INSTRUMENTS } from "@/lib/music/instruments";
 import type { KeyboardVoice } from "@/lib/music/keyboard-synth";
 import { CHROMATIC } from "@/lib/music/notes";
+import {
+  getDrumGridProps,
+  getDrumStepProps,
+  getGridPositionAfterArrowKey,
+} from "@/lib/music/aria-roles";
 
 export type ScaleInstrumentId = "piano" | "guitar" | "bass" | "drums";
 
@@ -192,8 +198,25 @@ function DrumPattern({ notes }: { notes: string[] }) {
   const { t } = useI18n();
   const drumKit = ["Kick", "Snare", "Hi-hat", "Open HH", "Crash", "Ride", "Tom L", "Tom M", "Tom H"];
   const [pattern, setPattern] = useState(drumKit.map(() => Array.from({ length: 16 }, () => false)));
+  const [focusedCell, setFocusedCell] = useState({ row: 0, column: 0 });
+  const cellRefs = useRef<Array<Array<HTMLButtonElement | null>>>([]);
+  const keyboardHelpId = useId();
 
   void notes;
+
+  const handleGridKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const next = getGridPositionAfterArrowKey(
+      focusedCell,
+      event.key,
+      drumKit.length,
+      16,
+    );
+    if (!next) return;
+
+    event.preventDefault();
+    setFocusedCell(next);
+    cellRefs.current[next.row]?.[next.column]?.focus();
+  };
 
   const toggleCell = (drumIdx: number, step: number) => {
     setPattern((current) =>
@@ -214,15 +237,39 @@ function DrumPattern({ notes }: { notes: string[] }) {
           size="md"
         />
       </div>
-      <div className="space-y-2">
+      <p id={keyboardHelpId} className="sr-only">
+        {t("theory.drumKeyboardHelp")}
+      </p>
+      <div className="overflow-x-auto">
+        <div
+          {...getDrumGridProps(t("theory.drumSequencer"))}
+          aria-describedby={keyboardHelpId}
+          onKeyDown={handleGridKeyDown}
+          className="min-w-max space-y-2"
+        >
         {drumKit.map((drum, drumIdx) => (
-          <div key={drum} className="flex items-center gap-1">
-            <span className="w-20 text-xs font-bold uppercase text-[var(--color-sand-2)]">{drum}</span>
-            <div className="flex gap-1">
-              {Array.from({ length: 16 }).map((_, step) => (
+          <div
+            key={drum}
+            role="row"
+            className="grid grid-cols-[5rem_repeat(16,1.5rem)] items-center gap-1"
+          >
+            <span role="rowheader" className="text-xs font-bold uppercase text-[var(--color-sand-2)]">{drum}</span>
+            {Array.from({ length: 16 }).map((_, step) => (
+              <div key={step} role="gridcell">
                 <button
-                  key={step}
+                  ref={(element) => {
+                    cellRefs.current[drumIdx] ??= [];
+                    cellRefs.current[drumIdx][step] = element;
+                  }}
                   type="button"
+                  {...getDrumStepProps(
+                    t("theory.drumStepLabel")
+                      .replace("{drum}", drum)
+                      .replace("{step}", String(step + 1)),
+                    pattern[drumIdx][step],
+                    focusedCell.row === drumIdx && focusedCell.column === step,
+                  )}
+                  onFocus={() => setFocusedCell({ row: drumIdx, column: step })}
                   onClick={() => toggleCell(drumIdx, step)}
                   className={`h-6 w-6 rounded border text-[8px] font-bold transition ${
                     pattern[drumIdx][step]
@@ -234,10 +281,11 @@ function DrumPattern({ notes }: { notes: string[] }) {
                 >
                   {pattern[drumIdx][step] ? "x" : ""}
                 </button>
-              ))}
-            </div>
+              </div>
+            ))}
           </div>
         ))}
+        </div>
       </div>
     </div>
   );

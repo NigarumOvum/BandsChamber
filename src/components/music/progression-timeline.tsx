@@ -1,9 +1,11 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useRef, useEffect } from "react";
 import { ProgressionChord } from "@/lib/music/progression-presets";
 import { CollapsibleCard } from "@/components/collapsible-card";
 import { GlassSurface } from "@/components/ui/glass-surface";
+import { useI18n } from "@/components/language-provider";
+import { getTimelineProps } from "@/lib/music/aria-roles";
 import { Play, Square } from "lucide-react";
 
 // ── Progression Timeline Visualization ───────────────────────────────────────
@@ -33,8 +35,13 @@ export function ProgressionTimeline({
   onPlay: () => void;
   onStop: () => void;
 }) {
+  const { t } = useI18n();
   const timelineRef = useRef<HTMLDivElement>(null);
   const totalBeats = chords.length * beatsPerChord;
+  const playbackPositionLabel = t("prog.timelinePosition")
+    .replace("{beat}", String(Math.min(totalBeats, Math.floor(currentBeat) + 1)))
+    .replace("{total}", String(totalBeats))
+    .replace("{bpm}", String(bpm));
 
   // Auto-scroll playhead
   useEffect(() => {
@@ -92,6 +99,7 @@ export function ProgressionTimeline({
         {/* Controls */}
         <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={isPlaying ? onStop : onPlay}
             className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--color-copper)] text-white hover:opacity-90 transition-opacity"
           >
@@ -107,6 +115,7 @@ export function ProgressionTimeline({
         <GlassSurface className="rounded-lg overflow-hidden">
           <div
             ref={timelineRef}
+            {...getTimelineProps(playbackPositionLabel)}
             className="overflow-x-auto"
             style={{ height: 120 }}
           >
@@ -122,6 +131,7 @@ export function ProgressionTimeline({
                       left: x,
                       borderLeft: "2px solid var(--color-sand-2)",
                     }}
+                    aria-hidden="true"
                   >
                     <span className="absolute top-1 left-2 text-[10px] text-[var(--color-foreground-muted)]">
                       {i + 1}
@@ -142,39 +152,52 @@ export function ProgressionTimeline({
                       left: x,
                       borderLeft: "1px solid var(--color-sand-3)",
                     }}
+                    aria-hidden="true"
                   />
                 );
               })}
 
               {/* Chord blocks */}
-              {chords.map((chord, index) => {
-                const x = index * beatsPerChord * BEAT_WIDTH;
-                const width = beatsPerChord * BEAT_WIDTH;
-                const isActive = currentBeat >= x / BEAT_WIDTH && currentBeat < (x + width) / BEAT_WIDTH;
+              <div
+                role="list"
+                aria-label={t("prog.timelineAccessible")}
+                className="absolute inset-0"
+              >
+                {chords.map((chord, index) => {
+                  const x = index * beatsPerChord * BEAT_WIDTH;
+                  const width = beatsPerChord * BEAT_WIDTH;
+                  const isActive = currentBeat >= x / BEAT_WIDTH && currentBeat < (x + width) / BEAT_WIDTH;
+                  const chordLabel = t("prog.timelineChord")
+                    .replace("{measure}", String(index + 1))
+                    .replace("{chord}", formatChord(chord));
 
-                return (
-                  <div
-                    key={index}
-                    className={`absolute top-16 bottom-16 border-2 rounded transition-all ${getChordColor(index)}`}
-                    style={{
-                      left: x,
-                      width,
-                      opacity: isActive ? 1 : 0.7,
-                      transform: isActive ? "scale(1.02)" : "scale(1)",
-                    }}
-                  >
-                    <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-sm font-bold">
-                      {formatChord(chord)}
-                    </span>
-                  </div>
-                );
-              })}
+                  return (
+                    <div
+                      key={index}
+                      role="listitem"
+                      aria-label={chordLabel}
+                      className={`absolute top-16 bottom-16 border-2 rounded transition-all ${getChordColor(index)}`}
+                      style={{
+                        left: x,
+                        width,
+                        opacity: isActive ? 1 : 0.7,
+                        transform: isActive ? "scale(1.02)" : "scale(1)",
+                      }}
+                    >
+                      <span aria-hidden="true" className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-sm font-bold">
+                        {formatChord(chord)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
 
               {/* Playhead */}
               {isPlaying && (
                 <div
                   className="absolute top-0 bottom-0 w-0.5 bg-[var(--color-copper)] z-10 transition-all"
                   style={{ left: currentBeat * BEAT_WIDTH }}
+                  aria-hidden="true"
                 >
                   <div className="absolute -top-1 -translate-x-1/2 w-3 h-3 bg-[var(--color-copper)] rotate-45 transform" />
                 </div>

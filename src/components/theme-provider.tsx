@@ -2,6 +2,8 @@
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 
+import { readStoredRaw, writeStored } from "@/lib/persist";
+
 type ThemeMode = "light" | "dark";
 
 type ThemeContextValue = {
@@ -17,7 +19,7 @@ function getInitialTheme(): ThemeMode {
     return "light";
   }
 
-  const stored = window.localStorage.getItem("music-tool-theme");
+  const stored = readStoredRaw("music-tool-theme");
   if (stored === "light" || stored === "dark") {
     return stored;
   }
@@ -26,17 +28,20 @@ function getInitialTheme(): ThemeMode {
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<ThemeMode>(() => getInitialTheme());
+  const [theme, setThemeState] = useState<ThemeMode>("light");
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem("music-tool-theme", theme);
-    }
-  }, [theme]);
+    const initialTheme = getInitialTheme();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Read browser-only preferences after hydration.
+    setThemeState(initialTheme);
+    document.documentElement.dataset.theme = initialTheme;
+    writeStored("music-tool-theme", initialTheme);
+  }, []);
 
   function setTheme(nextTheme: ThemeMode) {
     setThemeState(nextTheme);
+    document.documentElement.dataset.theme = nextTheme;
+    writeStored("music-tool-theme", nextTheme);
   }
 
   const value = useMemo<ThemeContextValue>(() => ({

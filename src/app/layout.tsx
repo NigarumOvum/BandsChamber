@@ -3,6 +3,7 @@ import { Barlow_Condensed, IBM_Plex_Mono, Source_Sans_3 } from "next/font/google
 import { Analytics } from "@vercel/analytics/next";
 
 import { Providers } from "@/components/providers";
+import { getSiteUrl } from "@/lib/site-url";
 import "./globals.css";
 
 const displayFont = Barlow_Condensed({
@@ -26,14 +27,13 @@ const monoFont = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(
-    process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"
-  ),
+  metadataBase: getSiteUrl(),
   title: {
     default: "BandsChamber Studio",
     template: "%s · BandsChamber Studio",
   },
   description: "Standalone music production workspace for songs, lyrics, DAW flows, and tab editing.",
+  robots: { index: false, follow: true },
   applicationName: "BandsChamber Studio",
   authors: [{ name: "BandsChamber Studio" }],
   keywords: ["music", "DAW", "lyrics", "tabs", "production", "songwriting", "studio"],
@@ -132,7 +132,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-full flex flex-col bg-[var(--background)] text-[var(--foreground)] transition-colors duration-300">
         <Providers>{children}</Providers>
-        <Analytics />
+        {process.env.VERCEL === "1" ? <Analytics /> : null}
       </body>
     </html>
   );

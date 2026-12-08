@@ -272,6 +272,10 @@ async function ensureMusicSupportTables() {
   await ensureColumn("songs", "instrumentation", "text");
   await ensureColumn("songs", "mood_tags_json", "text");
   await ensureColumn("songs", "project_slug", "text");
+  await db.execute(`
+    CREATE INDEX IF NOT EXISTS songs_project_slug_idx
+    ON songs (project_slug)
+  `);
   await ensureColumn("songs", "project_dir", "text");
   await ensureColumn("songs", "saved_at", "text");
   await ensureColumn("songs", "enhanced_from_song_id", "text");
@@ -410,6 +414,10 @@ async function ensureMusicSupportTables() {
   await db.execute(`
     CREATE INDEX IF NOT EXISTS project_members_idx
     ON project_members (project_id, user_id)
+  `);
+  await db.execute(`
+    CREATE INDEX IF NOT EXISTS project_members_user_idx
+    ON project_members (user_id, project_id)
   `);
 
   await ensureColumn("projects", "is_shared_with_all", "integer NOT NULL DEFAULT 0");
@@ -638,6 +646,45 @@ export async function getSongDetail(id: string, userId: string) {
   } satisfies MusicSongDetail;
 }
 
+function songPartUpsertStatement(
+  songId: string,
+  kind: "section" | "layer",
+  name: string,
+  text: string | null,
+  json: string | Record<string, unknown> | null | undefined,
+) {
+  const normalizedName = name.trim();
+  if (!normalizedName) {
+    throw new Error("Part name is required");
+  }
+
+  const normalizedJson = stringifyJson(json ?? {}, {}) || JSON.stringify({}, null, 2);
+  const normalizedText = normalizeText(text);
+  const syncedAt = isoNow();
+
+  if (kind === "section") {
+    return {
+      sql: `
+        insert into song_sections (song_id, section_name, section_json, section_text, synced_at)
+        values (?, ?, ?, ?, ?)
+        on conflict(song_id, section_name)
+        do update set section_json = excluded.section_json, section_text = excluded.section_text, synced_at = excluded.synced_at
+      `,
+      args: [songId, normalizedName, normalizedJson, normalizedText, syncedAt],
+    };
+  }
+
+  return {
+    sql: `
+      insert into song_layers (song_id, layer_name, layer_json, layer_text, synced_at)
+      values (?, ?, ?, ?, ?)
+      on conflict(song_id, layer_name)
+      do update set layer_json = excluded.layer_json, layer_text = excluded.layer_text, synced_at = excluded.synced_at
+    `,
+    args: [songId, normalizedName, normalizedJson, normalizedText, syncedAt],
+  };
+}
+
 export async function createSong(userId: string, input: MusicSongDraftInput) {
   await ensureMusicSupportTables();
   const projectSlug = normalizeText(input.project_slug);
@@ -681,7 +728,7 @@ export async function createSong(userId: string, input: MusicSongDraftInput) {
     synced_at: now,
   };
 
-  await db.execute({
+  const songStatement = {
     sql: `
       insert into songs (
         id, user_id, title, topic, emotion, genre, language, reference_text, lyrics_text,
@@ -726,15 +773,16 @@ export async function createSong(userId: string, input: MusicSongDraftInput) {
       record.backup_run_id,
       record.synced_at,
     ],
-  });
-
-  for (const section of input.sections || []) {
-    await upsertSongPart(id, userId, "section", section.name, section.text ?? null, section.json ?? {});
-  }
-
-  for (const layer of input.layers || []) {
-    await upsertSongPart(id, userId, "layer", layer.name, layer.text ?? null, layer.json ?? {});
-  }
+  };
+  const partStatements = [
+    ...(input.sections || []).map((section) =>
+      songPartUpsertStatement(id, "section", section.name, section.text ?? null, section.json ?? {}),
+    ),
+    ...(input.layers || []).map((layer) =>
+      songPartUpsertStatement(id, "layer", layer.name, layer.text ?? null, layer.json ?? {}),
+    ),
+  ];
+  await db.batch([songStatement, ...partStatements], "write");
 
   return getSongDetail(id, userId);
 }
@@ -828,36 +876,7 @@ export async function upsertSongPart(
 ) {
   await requireEditableSong(songId, userId);
   const db = getMusicClient();
-  const normalizedName = name.trim();
-  if (!normalizedName) {
-    throw new Error("Part name is required");
-  }
-
-  const normalizedJson = stringifyJson(json ?? {}, {}) || JSON.stringify({}, null, 2);
-  const normalizedText = normalizeText(text);
-  const syncedAt = isoNow();
-
-  if (kind === "section") {
-    await db.execute({
-      sql: `
-        insert into song_sections (song_id, section_name, section_json, section_text, synced_at)
-        values (?, ?, ?, ?, ?)
-        on conflict(song_id, section_name)
-        do update set section_json = excluded.section_json, section_text = excluded.section_text, synced_at = excluded.synced_at
-      `,
-      args: [songId, normalizedName, normalizedJson, normalizedText, syncedAt],
-    });
-  } else {
-    await db.execute({
-      sql: `
-        insert into song_layers (song_id, layer_name, layer_json, layer_text, synced_at)
-        values (?, ?, ?, ?, ?)
-        on conflict(song_id, layer_name)
-        do update set layer_json = excluded.layer_json, layer_text = excluded.layer_text, synced_at = excluded.synced_at
-      `,
-      args: [songId, normalizedName, normalizedJson, normalizedText, syncedAt],
-    });
-  }
+  await db.execute(songPartUpsertStatement(songId, kind, name, text, json));
 
   return getSongDetail(songId, userId);
 }
@@ -1257,39 +1276,64 @@ function slugifyProjectName(name: string): string {
 export async function listCollaboratorUsers(): Promise<MusicCollaboratorUser[]> {
   await ensureMusicSupportTables();
   const db = getMusicClient();
-  try {
-    const result = await db.execute("select id, email, name from app_user order by coalesce(name, email) asc");
-    return result.rows.map((row) => ({
-      id: String(row.id),
-      email: String(row.email),
-      name: (row.name as string | null) ?? null,
-    }));
-  } catch {
-    return [];
-  }
+  const result = await db.execute("select id, email, name from user order by coalesce(name, email) asc");
+  return result.rows.map((row) => ({
+    id: String(row.id),
+    email: String(row.email),
+    name: (row.name as string | null) ?? null,
+  }));
 }
 
 export async function listProjects(userId: string): Promise<MusicProjectRecord[]> {
   await ensureMusicSupportTables();
   const db = getMusicClient();
 
-  const [projectsResult, membersResult, countsResult, usersResult] = await Promise.all([
+  const visibleProjectFilter = `
+    user_id = ?
+    or is_shared_with_all = 1
+    or id in (select project_id from project_members where user_id = ?)
+  `;
+  const args = [userId, userId];
+  const [projectsResult, membersResult, countsResult] = await Promise.all([
     db.execute({
       sql: `
         select * from projects
-        where user_id = ?
-           or is_shared_with_all = 1
-           or id in (select project_id from project_members where user_id = ?)
+        where ${visibleProjectFilter}
         order by name asc
       `,
-      args: [userId, userId],
+      args,
     }),
-    db.execute("select * from project_members"),
-    db.execute("select project_slug, count(*) as count from songs where project_slug is not null and project_slug != '' group by project_slug"),
-    listCollaboratorUsers(),
+    db.execute({
+      sql: `
+        select
+          project_members.id,
+          project_members.project_id,
+          project_members.user_id,
+          project_members.role,
+          project_members.created_at,
+          user.name as user_name,
+          user.email as user_email
+        from project_members
+        left join user on user.id = project_members.user_id
+        where project_members.project_id in (
+          select id from projects where ${visibleProjectFilter}
+        )
+      `,
+      args,
+    }),
+    db.execute({
+      sql: `
+        select project_slug, count(*) as count
+        from songs
+        where project_slug in (
+          select slug from projects where ${visibleProjectFilter}
+        )
+        group by project_slug
+      `,
+      args,
+    }),
   ]);
 
-  const userMap = new Map<string, MusicCollaboratorUser>(usersResult.map((u) => [u.id, u]));
   const songCounts = new Map<string, number>();
   for (const row of countsResult.rows) {
     const slug = String(row.project_slug);
@@ -1300,13 +1344,12 @@ export async function listProjects(userId: string): Promise<MusicProjectRecord[]
   for (const row of membersResult.rows) {
     const pId = String(row.project_id);
     const mUserId = String(row.user_id);
-    const u = userMap.get(mUserId);
     const member: MusicProjectMemberRecord = {
       id: String(row.id),
       projectId: pId,
       userId: mUserId,
-      userName: u?.name ?? null,
-      userEmail: u?.email ?? "",
+      userName: (row.user_name as string | null) ?? null,
+      userEmail: (row.user_email as string | null) ?? "",
       role: (row.role as "owner" | "editor" | "viewer") || "editor",
       createdAt: String(row.created_at || ""),
     };
@@ -1443,6 +1486,18 @@ export async function saveDawProject(
   return getDawProject(userId, { type: resolvedScope.type, id: resolvedScope.id });
 }
 
+function projectMemberInsertStatement(
+  projectId: string,
+  userId: string,
+  role: "owner" | "editor" | "viewer",
+  createdAt: string,
+) {
+  return {
+    sql: "insert into project_members (id, project_id, user_id, role, created_at) values (?, ?, ?, ?, ?)",
+    args: [crypto.randomUUID(), projectId, userId, role, createdAt],
+  };
+}
+
 export async function createProject(userId: string, input: MusicProjectDraftInput): Promise<MusicProjectRecord> {
   await ensureMusicSupportTables();
   const db = getMusicClient();
@@ -1456,32 +1511,32 @@ export async function createProject(userId: string, input: MusicProjectDraftInpu
   // (owner + explicit members only).
   const isSharedWithAll = input.isSharedWithAll === true ? 1 : 0;
 
-  await db.execute({
-    sql: `
-      insert into projects (id, user_id, name, slug, description, color, is_shared_with_all, created_at, updated_at)
-      values (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `,
-    args: [id, userId, name, slug, description, color, isSharedWithAll, now, now],
-  });
-
-  // Add owner as member
-  await db.execute({
-    sql: "insert into project_members (id, project_id, user_id, role, created_at) values (?, ?, ?, 'owner', ?)",
-    args: [crypto.randomUUID(), id, userId, now],
-  });
-
-  // Add other selected members
-  if (Array.isArray(input.memberUserIds)) {
-    for (const memberId of input.memberUserIds) {
-      if (memberId && memberId !== userId) {
-        const role = input.memberRoles?.[memberId] === "viewer" ? "viewer" : "editor";
-        await db.execute({
-          sql: "insert into project_members (id, project_id, user_id, role, created_at) values (?, ?, ?, ?, ?)",
-          args: [crypto.randomUUID(), id, memberId, role, now],
-        });
-      }
-    }
-  }
+  const memberStatements = Array.isArray(input.memberUserIds)
+    ? input.memberUserIds
+        .filter((memberId) => memberId && memberId !== userId)
+        .map((memberId) =>
+          projectMemberInsertStatement(
+            id,
+            memberId,
+            input.memberRoles?.[memberId] === "viewer" ? "viewer" : "editor",
+            now,
+          ),
+        )
+    : [];
+  await db.batch(
+    [
+      {
+        sql: `
+          insert into projects (id, user_id, name, slug, description, color, is_shared_with_all, created_at, updated_at)
+          values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `,
+        args: [id, userId, name, slug, description, color, isSharedWithAll, now, now],
+      },
+      projectMemberInsertStatement(id, userId, "owner", now),
+      ...memberStatements,
+    ],
+    "write",
+  );
 
   const project = await getProject(id, userId);
   if (!project) {
@@ -1508,31 +1563,37 @@ export async function updateProject(id: string, userId: string, input: MusicProj
   const color = input.color !== undefined ? normalizeText(input.color) : existing.color;
   const isSharedWithAll = input.isSharedWithAll !== undefined ? (input.isSharedWithAll ? 1 : 0) : (existing.isSharedWithAll ? 1 : 0);
 
-  await db.execute({
+  const updateStatement = {
     sql: `
       update projects
       set name = ?, slug = ?, description = ?, color = ?, is_shared_with_all = ?, updated_at = ?
       where id = ?
     `,
     args: [name, slug, description, color, isSharedWithAll, now, existing.id],
-  });
+  };
 
   if (Array.isArray(input.memberUserIds)) {
-    await db.execute({ sql: "delete from project_members where project_id = ?", args: [existing.id] });
-    // Keep owner
-    await db.execute({
-      sql: "insert into project_members (id, project_id, user_id, role, created_at) values (?, ?, ?, 'owner', ?)",
-      args: [crypto.randomUUID(), existing.id, existing.userId, now],
-    });
-    for (const memberId of input.memberUserIds) {
-      if (memberId && memberId !== existing.userId) {
-        const role = input.memberRoles?.[memberId] === "viewer" ? "viewer" : "editor";
-        await db.execute({
-          sql: "insert into project_members (id, project_id, user_id, role, created_at) values (?, ?, ?, ?, ?)",
-          args: [crypto.randomUUID(), existing.id, memberId, role, now],
-        });
-      }
-    }
+    const memberStatements = input.memberUserIds
+      .filter((memberId) => memberId && memberId !== existing.userId)
+      .map((memberId) =>
+        projectMemberInsertStatement(
+          existing.id,
+          memberId,
+          input.memberRoles?.[memberId] === "viewer" ? "viewer" : "editor",
+          now,
+        ),
+      );
+    await db.batch(
+      [
+        updateStatement,
+        { sql: "delete from project_members where project_id = ?", args: [existing.id] },
+        projectMemberInsertStatement(existing.id, existing.userId, "owner", now),
+        ...memberStatements,
+      ],
+      "write",
+    );
+  } else {
+    await db.execute(updateStatement);
   }
 
   const updated = await getProject(existing.id, userId);

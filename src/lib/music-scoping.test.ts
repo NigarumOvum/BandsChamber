@@ -20,8 +20,25 @@ const EDITOR = "user-editor";
 const VIEWER = "user-viewer";
 const STRANGER = "user-stranger";
 
-beforeAll(() => {
-  setMusicDbClientForTests(createClient({ url: ":memory:" }));
+beforeAll(async () => {
+  const db = createClient({ url: ":memory:" });
+  setMusicDbClientForTests(db);
+  await db.execute(`
+    create table user (
+      id text primary key not null,
+      name text not null,
+      email text not null
+    )
+  `);
+  await db.execute({
+    sql: "insert into user (id, name, email) values (?, ?, ?), (?, ?, ?), (?, ?, ?), (?, ?, ?)",
+    args: [
+      OWNER, "Owner", "owner@example.test",
+      EDITOR, "Editor", "editor@example.test",
+      VIEWER, "Viewer", "viewer@example.test",
+      STRANGER, "Stranger", "stranger@example.test",
+    ],
+  });
 });
 
 describe("song visibility scoping", () => {
@@ -34,6 +51,17 @@ describe("song visibility scoping", () => {
 
     const strangerSongs = await listSongs(STRANGER);
     expect(strangerSongs.map((song) => song.title)).toEqual(["Stranger song"]);
+  });
+
+  it("creates a song and its sections and layers together", async () => {
+    const created = await createSong(OWNER, {
+      title: "Song with parts",
+      sections: [{ name: "Verse", text: "First verse" }],
+      layers: [{ name: "Guitar", text: "Rhythm guitar" }],
+    });
+
+    expect(created?.sections.map((section) => section.name)).toEqual(["Verse"]);
+    expect(created?.layers.map((layer) => layer.name)).toEqual(["Guitar"]);
   });
 
   it("new projects default to private: members see project songs, strangers do not", async () => {
@@ -80,6 +108,33 @@ describe("song visibility scoping", () => {
     expect(strangerProjects.some((project) => project.name === "Private Band")).toBe(false);
     expect(strangerProjects.some((project) => project.name === "Open Band")).toBe(true);
   });
+
+  it("lists collaborator and song counts only for visible projects", async () => {
+    const visibleProject = await createProject(OWNER, {
+      name: "Scoped listing project",
+      memberUserIds: [EDITOR],
+    });
+    const unrelatedProject = await createProject(STRANGER, {
+      name: "Unrelated listing project",
+      memberUserIds: [VIEWER],
+    });
+    await createSong(OWNER, {
+      title: "Scoped project song",
+      project_slug: visibleProject.slug,
+    });
+    await createSong(STRANGER, {
+      title: "Unrelated project song",
+      project_slug: unrelatedProject.slug,
+    });
+
+    const projects = await listProjects(OWNER);
+    const listedProject = projects.find((project) => project.id === visibleProject.id);
+
+    expect(listedProject?.songCount).toBe(1);
+    expect(listedProject?.members.some((member) => member.userId === EDITOR)).toBe(true);
+    expect(listedProject?.memberCount).toBe(listedProject?.members.length);
+    expect(projects.some((project) => project.id === unrelatedProject.id)).toBe(false);
+  });
 });
 
 describe("song edit permissions", () => {
@@ -118,6 +173,25 @@ describe("song edit permissions", () => {
     await expect(updateProject(project.id, EDITOR, { name: "Renamed" })).rejects.toThrow(
       "Only the project owner can update project settings or member roles",
     );
+  });
+
+  it("updates collaborator membership and roles", async () => {
+    const project = await createProject(OWNER, {
+      name: "Updated Collaborators",
+      memberUserIds: [EDITOR],
+    });
+
+    const updated = await updateProject(project.id, OWNER, {
+      name: "Updated Collaborators",
+      memberUserIds: [VIEWER],
+      memberRoles: { [VIEWER]: "viewer" },
+    });
+
+    expect(updated.members.map((member) => [member.userId, member.role])).toContainEqual([
+      VIEWER,
+      "viewer",
+    ]);
+    expect(updated.members.some((member) => member.userId === EDITOR)).toBe(false);
   });
 });
 

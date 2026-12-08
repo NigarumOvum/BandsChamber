@@ -36,11 +36,18 @@
   to the localhost defaults unless a remote server is configured)
 - **Email**: Resend (`src/lib/email.ts`) with fallback-URL surfacing when paused
 - **Observability**: Vercel Web Analytics (`@vercel/analytics` `<Analytics />`
-  in the root layout, project-enabled) and Vercel Tracing (`@vercel/otel` in
+  in the root layout on Vercel deployments) and Vercel Tracing (`@vercel/otel` in
   `src/instrumentation.ts`, service `bandschamber-studio`, production sampled
   at 10 %). Tracing needs no env vars or secrets.
 - **PWA**: `@ducanh2912/next-pwa` (disabled in dev), manifest shortcuts,
-  offline pill, install prompt in the footer (not the sticky navbar)
+  offline pill, install prompt in the footer (not the sticky navbar); GET
+  requests under `/api/` are network-only, and the legacy API cache is cleared
+  on logout and service-worker activation. Workbox is pinned to patched 7.4.x
+  packages through npm overrides to keep its build-tool dependency tree secure.
+- **SEO**: `/` and `/membership` have canonical metadata and are the only
+  sitemap entries. Other routes are noindex by default, while `robots.txt`
+  disallows API crawling. Set `NEXT_PUBLIC_SITE_URL` in production or use the
+  configured app/Vercel URL.
 - **Tests**: Vitest, pure music-theory/sample libs only (`*.test.ts`)
 
 Next.js 16 uses `src/proxy.ts` for coarse public/private route handling; pages
@@ -51,13 +58,13 @@ Any new API route must gate private data and mutations (see §5).
 
 | Route | What renders | Gate |
 |---|---|---|
-| `/` | Public Music Toolkit hub (Harmony tab + Progressions section below, lazy `dynamic(ssr:false)`) | public |
+| `/` | Public, indexable Music Toolkit hub (Harmony tab + Progressions section below, lazy `dynamic(ssr:false)`) | public |
 | `/music-toolkit`, `/theory-lab`, `/progressions`, `/musician-helpers` | Redirect aliases to `/` | public |
 | `/production-studio?tab=notation\|lyrics` (+ `song`) | Studio hub shell + song catalog + lyrics/notation modal; the Shared Production card groups band filters and New Band in its header, with song count/search/actions in its final row | login |
 | `/daw` | Dedicated Audio DAW with Solo, band, and song project scopes | login |
 | `/tab-studio`, `/lyrics-library`, `/song-studio` | Redirect aliases to `/production-studio?tab=…` | login |
 | `/prompt-library` | Prompt templates + runner (full-width library, top-right Create Prompt modal editor, color-enriched details modal) | login |
-| `/membership` | Public plan catalog; signed-in users can manage membership and payments | public catalog; account actions require login |
+| `/membership` | Public, indexable plan catalog; signed-in users can manage membership and payments | public catalog; account actions require login |
 | `/account` | Profile and security; admin-only registered-user management | login |
 | `/login`, `/register`, `/forgot-password`, `/reset-password`, `/verify-email` | Auth flows | logged-in users redirect to `/` |
 
@@ -82,6 +89,11 @@ metadata), `song_sections` / `song_layers` (name/text/JSON per song),
 migration), `daw_projects` (one project per scope type/ID; Solo is user-scoped
 and band/song scopes use their parent record IDs), `music_task_template`
 (prompt templates), `projects` + `project_members` (owner/editor/viewer).
+Song creation and project membership changes use libSQL write batches so
+related parts or collaborators do not require one database round trip each.
+Project listings scope member and song-count reads to the caller's visible
+projects; indexes on `project_members.user_id` and `songs.project_slug`
+support those lookups.
 
 **Membership** (`src/lib/membership.ts`): `membership_plans` (seeded Free /
 Pro $9.99 mo / Lifetime $149), `membership_subscriptions`

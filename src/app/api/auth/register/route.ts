@@ -19,7 +19,12 @@ export async function POST(request: Request) {
       email: body.email || "",
       password: body.password || "",
     });
-    return jsonResponse({ user: result.user, requiresEmailConfirmation: true, verificationUrl: result.verificationUrl }, 201);
+    const verificationUrl = process.env.NODE_ENV === "production" ? null : result.verificationUrl;
+    return jsonResponse({
+      user: result.user,
+      requiresEmailConfirmation: true,
+      ...(verificationUrl ? { verificationUrl } : {}),
+    }, 201);
   } catch (error) {
     return errorResponse((error as Error).message || "Failed to register", 400);
   }

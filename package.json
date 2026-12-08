@@ -17,7 +17,6 @@
   "dependencies": {
     "@better-auth/infra": "^0.4.31",
     "@coderline/alphatab": "^1.9.0",
-    "@ducanh2912/next-pwa": "^10.2.9",
     "@heroui/react": "^2.8.8",
     "@libsql/client": "^0.15.15",
     "@libsql/kysely-libsql": "^0.4.1",
@@ -29,22 +28,29 @@
     "framer-motion": "^12.31.0",
     "kysely": "^0.29.9",
     "lucide-react": "^0.562.0",
-    "next": "16.2.7",
-    "react": "19.2.4",
-    "react-dom": "19.2.4",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "sonner": "^2.0.7"
   },
   "devDependencies": {
-    "@counterscale/cli": "^3.4.1",
     "@coderline/alphatab-webpack": "^1.9.0",
+    "@ducanh2912/next-pwa": "^10.2.9",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.2.7",
+    "eslint-config-next": "16.5.1",
     "tailwindcss": "^4",
     "typescript": "^5",
-    "vitest": "^3.2.7"
+    "vitest": "4.1.12"
+  },
+  "overrides": {
+    "glob": "14.0.8",
+    "workbox-build": "7.4.1",
+    "workbox-core": "7.4.1",
+    "workbox-webpack-plugin": "7.4.1",
+    "workbox-window": "7.4.1"
   }
 }

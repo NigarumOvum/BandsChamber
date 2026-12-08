@@ -9,7 +9,7 @@
 ### Auth & account
 - FR-001 Register rejects invalid email, `<8`-char passwords, and duplicate
   email; creates an unverified user and sends confirmation (or returns a
-  fallback URL when delivery is paused).
+  fallback URL when delivery is paused outside production).
 - FR-002 Login fails generically on bad credentials and blocks unverified
   email with a confirm-email message.
 - FR-003 Email-confirm tokens (24 h, single-use) verify the user via Better
@@ -436,16 +436,28 @@
   button; Cmd/Ctrl+F can still toggle the view. With a selected band, valid hex
   band color accents workspace borders and the New tab icon. BPM and
   time-signature controls appear on the left side of the score toolbar.
+- FR-114 The Music Toolkit home and Membership page provide unique titles,
+  descriptions, and canonical URLs. Only those public pages appear in the XML
+  sitemap; other routes are noindex by default, and robots.txt disallows API
+  crawling. Canonical URLs use the configured public site URL.
+- FR-115 Drum sequencer grids expose pressed state and localized step labels,
+  keep one cell in the tab order, and support arrow-key navigation. Playback
+  timelines expose a labeled chord list without announcing every playhead tick.
 
 ## Non-functional requirements
 
 - NFR-001 **Performance**: lazy tab loads (`dynamic(ssr:false)`); PWA
   precache + NetworkFirst/CacheFirst splits; localStorage writes debounced
-  ~600 ms; no full-list pagination (acceptable at current scale).
+  ~600 ms; song-part and project-membership writes use libSQL batches to avoid
+  per-row round trips; no full-list pagination (acceptable at current scale).
 - NFR-002 **Security**: Better Auth session handling with scrypt +
   `timingSafeEqual` password hashing (legacy hashes preserved), hashed
   single-use email tokens, `httpOnly`/`SameSite=Lax`/prod-`Secure` cookies,
-  parameterized queries, PayPal secret server-side only. Gaps to harden:
+  parameterized queries, PayPal secret server-side only. Public registration,
+  password-reset, and confirmation-resend endpoints never return fallback
+  verification/reset URLs in production; development fallback links remain
+  available. The PWA does not cache `/api/` GET responses, and logout plus
+  service-worker activation clear the legacy API cache. Gaps to harden:
   Better Auth rate limiting (currently disabled), lockout, CSP headers
   (report-only today), webhook signature verification.
 - NFR-003 **Privacy**: per-user storage namespaces; song ownership + project
@@ -455,8 +467,8 @@
   offline shell; tolerant PayPal cancel; email fallback links. Ollama is a
   hard local dependency with no queue/retry.
 - NFR-005 **Accessibility**: semantic landmarks, labeled controls, modal
-  patterns via HeroUI. Gaps: piano/fretboard/DAW-timeline ARIA roles and a
-  contrast/keyboard audit.
+  patterns via HeroUI. Remaining gaps include piano/fretboard navigation and a
+  full contrast/keyboard audit.
 - NFR-006 **i18n**: typed dictionary keys across 5 locales; server emails
   remain English-only (accepted).
 - NFR-007 **Maintainability**: schema auto-migrate (`CREATE TABLE IF NOT
@@ -469,8 +481,15 @@
   is applied to containers, not to native controls, to protect focus order and
   keyboard semantics.
 - NFR-009 **Observability**: Vercel Web Analytics is enabled for the project
-  and `<Analytics />` mounts site-wide; Vercel Tracing is enabled for
+  and `<Analytics />` mounts on Vercel deployments; Vercel Tracing is enabled for
   production at 10 % sampling with `@vercel/otel` (`src/instrumentation.ts`,
   service `bandschamber-studio`) so framework spans appear next to
   infrastructure spans. Both are cookieless and need no secrets; `OLLAMA_*`
   env vars are optional and not required in Vercel.
+- NFR-010 **Database performance**: project listing reads only collaborators
+  and song counts for projects visible to the requesting user; indexed,
+  parallel queries avoid whole-table lookups and per-project N+1 requests.
+- NFR-011 **Keyboard and screen-reader access**: drum grids provide roving
+  focus with arrow-key movement and localized accessible names; playback
+  timelines expose position and chord contents without a continuously
+  announcing live region.

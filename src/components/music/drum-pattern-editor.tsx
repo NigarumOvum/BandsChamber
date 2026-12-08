@@ -1,10 +1,17 @@
 "use client";
 
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useRef, useId } from "react";
+import type { KeyboardEvent } from "react";
 import { CollapsibleCard } from "@/components/collapsible-card";
 import { GlassSurface } from "@/components/ui/glass-surface";
 import { Drum, Play, Square, Download } from "lucide-react";
 import { RHYTHM_PATTERNS, getRhythmCategories, type RhythmCategory } from "@/lib/music/rhythm-patterns";
+import { useI18n } from "@/components/language-provider";
+import {
+  getDrumGridProps,
+  getDrumStepProps,
+  getGridPositionAfterArrowKey,
+} from "@/lib/music/aria-roles";
 
 // ── Drum Pattern Editor ────────────────────────────────────────────────────
 
@@ -19,6 +26,7 @@ const STEPS = 16; // 16-step sequencer
 type GridState = Record<string, boolean[]>;
 
 export function DrumPatternEditor() {
+  const { t } = useI18n();
   const [grid, setGrid] = useState<GridState>(() => {
     const initial: GridState = {};
     for (const sound of DRUM_SOUNDS) {
@@ -30,7 +38,24 @@ export function DrumPatternEditor() {
   const [currentStep, setCurrentStep] = useState(-1);
   const [bpm, setBpm] = useState(120);
   const [selectedCategory, setSelectedCategory] = useState<RhythmCategory | "All">("All");
+  const [focusedCell, setFocusedCell] = useState({ row: 0, column: 0 });
   const intervalRef = useRef<number | null>(null);
+  const cellRefs = useRef<Array<Array<HTMLButtonElement | null>>>([]);
+  const keyboardHelpId = useId();
+
+  const handleGridKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>) => {
+    const next = getGridPositionAfterArrowKey(
+      focusedCell,
+      event.key,
+      DRUM_SOUNDS.length,
+      STEPS,
+    );
+    if (!next) return;
+
+    event.preventDefault();
+    setFocusedCell(next);
+    cellRefs.current[next.row]?.[next.column]?.focus();
+  }, [focusedCell]);
 
   const toggleStep = useCallback((sound: string, step: number) => {
     setGrid((prev) => {
@@ -42,38 +67,13 @@ export function DrumPatternEditor() {
     });
   }, []);
 
-  const playPattern = useCallback(() => {
-    let step = 0;
-    const stepDuration = (60 / bpm / 4) * 1000; // 16th notes
-
-    intervalRef.current = window.setInterval(() => {
-      setCurrentStep(step);
-
-      // Play sounds for this step
-      for (const sound of DRUM_SOUNDS) {
-        if (grid[sound]?.[step]) {
-          playDrumSound(sound);
-        }
-      }
-
-      step = (step + 1) % STEPS;
-    }, stepDuration);
-
-    setIsPlaying(true);
-  }, [grid, bpm]);
-
-  const stopPattern = useCallback(() => {
-    if (intervalRef.current) {
-      clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
-    setCurrentStep(-1);
-    setIsPlaying(false);
-  }, []);
-
   const playDrumSound = useCallback((sound: string) => {
     try {
-      const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const browserWindow = window as Window & { webkitAudioContext?: typeof AudioContext };
+      const AudioContextConstructor = window.AudioContext || browserWindow.webkitAudioContext;
+      if (!AudioContextConstructor) return;
+
+      const ctx = new AudioContextConstructor();
       const oscillator = ctx.createOscillator();
       const gain = ctx.createGain();
 
@@ -125,6 +125,35 @@ export function DrumPatternEditor() {
     } catch {
       // Audio not available
     }
+  }, []);
+
+  const playPattern = useCallback(() => {
+    let step = 0;
+    const stepDuration = (60 / bpm / 4) * 1000; // 16th notes
+
+    intervalRef.current = window.setInterval(() => {
+      setCurrentStep(step);
+
+      // Play sounds for this step
+      for (const sound of DRUM_SOUNDS) {
+        if (grid[sound]?.[step]) {
+          playDrumSound(sound);
+        }
+      }
+
+      step = (step + 1) % STEPS;
+    }, stepDuration);
+
+    setIsPlaying(true);
+  }, [grid, bpm, playDrumSound]);
+
+  const stopPattern = useCallback(() => {
+    if (intervalRef.current) {
+      clearInterval(intervalRef.current);
+      intervalRef.current = null;
+    }
+    setCurrentStep(-1);
+    setIsPlaying(false);
   }, []);
 
   const loadPreset = useCallback((presetName: string) => {
@@ -184,7 +213,9 @@ export function DrumPatternEditor() {
         {/* Controls */}
         <div className="flex items-center gap-3">
           <button
+            type="button"
             onClick={isPlaying ? stopPattern : playPattern}
+            aria-label={isPlaying ? t("theory.drumStop") : t("theory.drumPlay")}
             className={`btn-gradient-border rounded-full p-2 ${
               isPlaying ? "bg-red-500/20" : "bg-green-500/20"
             }`}
@@ -193,8 +224,9 @@ export function DrumPatternEditor() {
           </button>
 
           <div className="flex items-center gap-2">
-            <label className="text-xs text-[var(--color-sand-2)]">BPM:</label>
+            <label htmlFor="drum-pattern-bpm" className="text-xs text-[var(--color-sand-2)]">BPM:</label>
             <input
+              id="drum-pattern-bpm"
               type="number"
               value={bpm}
               onChange={(e) => setBpm(Number(e.target.value))}
@@ -215,31 +247,58 @@ export function DrumPatternEditor() {
 
         {/* Sequencer Grid */}
         <GlassSurface className="p-3 overflow-x-auto">
-          <div className="min-w-[600px]">
+          <p id={keyboardHelpId} className="sr-only">
+            {t("theory.drumKeyboardHelp")}
+          </p>
+          <div
+            {...getDrumGridProps(t("theory.drumSequencer"))}
+            aria-describedby={keyboardHelpId}
+            onKeyDown={handleGridKeyDown}
+            className="min-w-[600px]"
+          >
             {/* Step indicators */}
-            <div className="flex mb-2 ml-20">
-              {Array.from({ length: STEPS }, (_, i) => (
-                <div
-                  key={i}
-                  className={`flex-1 text-center text-[8px] ${
-                    i % 4 === 0 ? "font-bold" : ""
-                  }`}
+            <div
+              role="row"
+              aria-hidden="true"
+              className="mb-2 grid grid-cols-[4rem_repeat(16,minmax(0,1fr))] gap-0.5"
+            >
+              <span />
+              {Array.from({ length: STEPS }, (_, step) => (
+                <span
+                  key={step}
+                  className={`text-center text-[8px] ${step % 4 === 0 ? "font-bold" : ""}`}
                 >
-                  {i + 1}
-                </div>
+                  {step + 1}
+                </span>
               ))}
             </div>
 
             {/* Drum rows */}
-            {DRUM_SOUNDS.map((sound) => (
-              <div key={sound} className="flex items-center mb-1">
-                <span className="w-16 text-xs text-[var(--color-sand-2)]">{sound}</span>
-                <div className="flex-1 flex gap-0.5">
-                  {grid[sound]?.map((active, step) => (
+            {DRUM_SOUNDS.map((sound, row) => (
+              <div
+                key={sound}
+                role="row"
+                className="mb-1 grid grid-cols-[4rem_repeat(16,minmax(0,1fr))] items-center gap-0.5"
+              >
+                <span role="rowheader" className="text-xs text-[var(--color-sand-2)]">{sound}</span>
+                {grid[sound]?.map((active, step) => (
+                  <div key={step} role="gridcell" className="min-w-0">
                     <button
-                      key={step}
+                      ref={(element) => {
+                        cellRefs.current[row] ??= [];
+                        cellRefs.current[row][step] = element;
+                      }}
+                      type="button"
+                      {...getDrumStepProps(
+                        t("theory.drumStepLabel")
+                          .replace("{drum}", sound)
+                          .replace("{step}", String(step + 1)),
+                        active,
+                        focusedCell.row === row && focusedCell.column === step,
+                      )}
+                      onFocus={() => setFocusedCell({ row, column: step })}
                       onClick={() => toggleStep(sound, step)}
-                      className={`flex-1 h-6 rounded-sm transition-all ${
+                      className={`h-6 w-full rounded-sm transition-all ${
                         active
                           ? "bg-[var(--color-copper)]"
                           : step === currentStep
@@ -249,8 +308,8 @@ export function DrumPatternEditor() {
                               : "bg-[var(--color-sand-4)]/50"
                       }`}
                     />
-                  ))}
-                </div>
+                  </div>
+                ))}
               </div>
             ))}
           </div>

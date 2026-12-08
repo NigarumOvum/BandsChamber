@@ -15,12 +15,13 @@ export async function POST(request: Request) {
     if (limited) return limited;
 
     const resetUrl = await requestPasswordReset(body.email || "");
+    const fallbackUrl = process.env.NODE_ENV === "production" ? null : resetUrl;
     return jsonResponse({
       ok: true,
-      message: resetUrl
+      message: fallbackUrl
         ? "Email delivery is paused — use the link below to reset instead."
         : "If the email exists, a reset link has been sent.",
-      resetUrl,
+      ...(fallbackUrl ? { resetUrl: fallbackUrl } : {}),
     });
   } catch (error) {
     return errorResponse((error as Error).message || "Failed to request password reset", 400);
