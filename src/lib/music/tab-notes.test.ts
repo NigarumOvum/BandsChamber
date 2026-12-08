@@ -6,6 +6,7 @@ import {
   tabNotesToAlphaTex,
   tabTitleToAlphaTexFileName,
   visualTabGridToNotes,
+  visualTabTracksToAlphaTex,
 } from "@/lib/music/tab-notes";
 
 describe("tab note notation", () => {
@@ -115,5 +116,46 @@ describe("tab note notation", () => {
 
   it("creates a safe AlphaTex filename from a song title", () => {
     expect(tabTitleToAlphaTexFileName("My / Song?")).toBe("My - Song-.atex");
+  });
+
+  it("builds one playable AlphaTex score from guitar, bass, and drums tracks", () => {
+    const guitar = Array.from({ length: 6 }, () => ({ label: "e", cells: Array.from({ length: 16 }, () => "-") }));
+    const bass = Array.from({ length: 4 }, () => ({ label: "G", cells: Array.from({ length: 16 }, () => "-") }));
+    const drums = [
+      { label: "Kick", cells: Array.from({ length: 16 }, () => "-") },
+      { label: "Snare", cells: Array.from({ length: 16 }, () => "-") },
+    ];
+    guitar[5]!.cells[0] = "3";
+    bass[3]!.cells[0] = "5";
+    drums[0]!.cells[0] = "x";
+    drums[1]!.cells[4] = "x";
+
+    const parser = new importer.AlphaTexImporter();
+    parser.initFromString(visualTabTracksToAlphaTex([
+      {
+        name: "Steel Guitar",
+        instrument: "Steel",
+        tuning: ["E2", "A2", "D3", "G3", "B3", "E4"],
+        grid: guitar,
+      },
+      {
+        name: "Bass",
+        instrument: "Bass",
+        tuning: ["E1", "A1", "D2", "G2"],
+        grid: bass,
+      },
+      {
+        name: "Drums",
+        instrument: "Drums",
+        grid: drums,
+        percussionNotes: [36, 38],
+      },
+    ], "Band"), new Settings());
+    const score = parser.readScore();
+
+    expect(score.tracks.map((track) => track.name)).toEqual(["Steel Guitar", "Bass", "Drums"]);
+    expect(score.tracks[0]?.staves[0]?.showTablature).toBe(true);
+    expect(score.tracks[1]?.playbackInfo.program).toBe(33);
+    expect(score.tracks[2]?.isPercussion).toBe(true);
   });
 });

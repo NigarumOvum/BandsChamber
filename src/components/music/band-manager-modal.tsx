@@ -180,6 +180,7 @@ export function BandManagerModal({
   useEffect(() => {
     if (isOpen) {
       if (projectToEdit) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         setName(projectToEdit.name);
         setDescription(projectToEdit.description || "");
         setColor(projectToEdit.color || "#f59e0b");

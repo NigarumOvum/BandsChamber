@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useCallback, useEffect } from "react";
+import { useMemo, useState, useCallback, useEffect, useRef, type KeyboardEvent } from "react";
 import { Volume2, Layers, Music, Sparkles, RotateCcw, Play } from "lucide-react";
 import { useAudio } from "@/components/music/audio-provider";
 import { GlassSurface } from "@/components/ui/glass-surface";
@@ -77,6 +77,8 @@ export function InteractiveFretboard({
   const [selectedChordNotes, setSelectedChordNotes] = useState<
     Map<number, { fret: number; midi: number; note: string; octave: number; frequency: number; stringLabel: string }>
   >(new Map());
+  const [focusedCell, setFocusedCell] = useState({ string: 0, fret: 1 });
+  const fretButtonRefs = useRef<Array<Array<HTMLButtonElement | null>>>([]);
 
   const tunings = mode === "guitar" ? GUITAR_TUNINGS : BASS_TUNINGS;
   const currentTuning = externalTuning || tunings[0];
@@ -84,6 +86,7 @@ export function InteractiveFretboard({
 
   // Sync local root note with prop
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setLocalRootNote(rootNote);
   }, [rootNote]);
 
@@ -194,6 +197,22 @@ export function InteractiveFretboard({
     playReferencePluck(getAudioContext(), info.frequency, voice);
     setLastPlayed({ ...info, fret });
   }, [hoverPlayActive, getAudioContext, mode, getNoteInfoAtPosition]);
+
+  const handleFretKeyDown = useCallback((event: KeyboardEvent<HTMLButtonElement>, stringIdx: number, fret: number) => {
+    const offsets: Record<string, [number, number]> = {
+      ArrowLeft: [0, -1],
+      ArrowRight: [0, 1],
+      ArrowUp: [-1, 0],
+      ArrowDown: [1, 0],
+    };
+    const offset = offsets[event.key];
+    if (!offset) return;
+    event.preventDefault();
+    const nextString = Math.min(strings.length - 1, Math.max(0, stringIdx + offset[0]));
+    const nextFret = Math.min(fretCount, Math.max(1, fret + offset[1]));
+    setFocusedCell({ string: nextString, fret: nextFret });
+    fretButtonRefs.current[nextString]?.[nextFret]?.focus();
+  }, [strings.length]);
 
   return (
     <div className={`space-y-4 ${className}`}>
@@ -355,10 +374,19 @@ export function InteractiveFretboard({
                   <button
                     key={fret}
                     type="button"
+                    ref={(element) => {
+                      if (!fretButtonRefs.current[stringIdx]) fretButtonRefs.current[stringIdx] = [];
+                      fretButtonRefs.current[stringIdx][fret] = element;
+                    }}
+                    tabIndex={focusedCell.string === stringIdx && focusedCell.fret === fret ? 0 : -1}
+                    onKeyDown={(event) => handleFretKeyDown(event, stringIdx, fret)}
                     onClick={() => handleNoteClick(stringIdx, fret)}
                     onMouseEnter={() => handleNoteHover(stringIdx, fret, true)}
                     onMouseLeave={() => handleNoteHover(stringIdx, fret, false)}
-                    onFocus={() => handleNoteHover(stringIdx, fret, true)}
+                    onFocus={() => {
+                      setFocusedCell({ string: stringIdx, fret });
+                      handleNoteHover(stringIdx, fret, true);
+                    }}
                     onBlur={() => handleNoteHover(stringIdx, fret, false)}
                     aria-label={`${note}, ${stringData.label} string, fret ${fret}${isRoot ? ", root note" : isInScale ? ", in scale" : ""}`}
                     aria-pressed={isActive || isChordSelected}

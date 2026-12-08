@@ -180,12 +180,14 @@ export function LyricsLibraryClient({ showLibrary = true }: { showLibrary?: bool
 
   useEffect(() => {
     if (!hubSongId || hubSongId === selectedSongId) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadSong(hubSongId, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hubSongId]);
 
   useEffect(() => {
     if (!selectedSong) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setDirty(false);
       return;
     }

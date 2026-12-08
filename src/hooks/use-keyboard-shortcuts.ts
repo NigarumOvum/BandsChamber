@@ -1,4 +1,4 @@
-import { useEffect, useCallback } from "react";
+import { useEffect, useCallback, useRef } from "react";
 
 // ── Global Keyboard Shortcuts Hook ─────────────────────────────────────────
 
@@ -21,7 +21,12 @@ export interface KeyboardShortcut {
  * @param shortcuts Array of keyboard shortcut configurations
  * @param deps Dependencies that should update the shortcuts
  */
-export function useKeyboardShortcuts(shortcuts: KeyboardShortcut[], deps: React.DependencyList = []) {
+export function useKeyboardShortcuts(shortcuts: KeyboardShortcut[]) {
+  const shortcutsRef = useRef(shortcuts);
+  useEffect(() => {
+    shortcutsRef.current = shortcuts;
+  }, [shortcuts]);
+
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
       // Skip if user is typing in an input/textarea
@@ -30,7 +35,7 @@ export function useKeyboardShortcuts(shortcuts: KeyboardShortcut[], deps: React.
         return;
       }
 
-      for (const shortcut of shortcuts) {
+      for (const shortcut of shortcutsRef.current) {
         if (shortcut.enabled === false) continue;
 
         const keyMatch = event.key.toLowerCase() === shortcut.key.toLowerCase();
@@ -65,8 +70,7 @@ export function useKeyboardShortcuts(shortcuts: KeyboardShortcut[], deps: React.
         }
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [...deps]
+    []
   );
 
   useEffect(() => {
@@ -126,7 +130,7 @@ export function useMusicShortcuts(options: {
     },
   ];
 
-  useKeyboardShortcuts(shortcuts, [onPlayStop, onPrevious, onNext, onFullscreen, onSearch, enabled]);
+  useKeyboardShortcuts(shortcuts);
 }
 
 /**

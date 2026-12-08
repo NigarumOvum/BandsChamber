@@ -15,6 +15,17 @@ export type TabScoreSettings = {
   barNames?: readonly string[];
 };
 
+export type VisualTabScoreTrack = {
+  name: string;
+  instrument: string;
+  grid: ReadonlyArray<{ label: string; cells: readonly string[] }>;
+  tuning?: readonly string[];
+  percussionNotes?: readonly number[];
+  muted?: boolean;
+  solo?: boolean;
+  volume?: number;
+};
+
 function validateFretString(note: string): string {
   const match = /^(\d{1,2})\.([1-6])$/.exec(note);
   const fret = match ? Number(match[1]) : Number.NaN;
@@ -128,6 +139,113 @@ export function visualTabGridToNotes(
   }
 
   return grid.some((row) => row.some((fret) => fret !== "")) ? bars.join(" | ") : "";
+}
+
+function visualTrackToNotes(
+  grid: ReadonlyArray<{ label: string; cells: readonly string[] }>,
+  stepsPerBar: number,
+  percussionNotes?: readonly number[],
+): string {
+  if (
+    grid.length === 0 ||
+    grid.some((row) => row.cells.length === 0 || row.cells.length !== grid[0]?.cells.length)
+  ) {
+    throw new Error("Visual tab tracks must have equally sized rows.");
+  }
+  if (!Number.isInteger(stepsPerBar) || stepsPerBar < 1) {
+    throw new Error("Steps per bar must be a positive integer.");
+  }
+
+  const stepCount = grid[0]?.cells.length ?? 0;
+  const bars: string[] = [];
+  for (let barStart = 0; barStart < stepCount; barStart += stepsPerBar) {
+    const bar: string[] = [];
+    const barEnd = Math.min(barStart + stepsPerBar, stepCount);
+    for (let step = barStart; step < barEnd; step += 1) {
+      const notes = grid.flatMap((row, rowIndex) => {
+        const cell = row.cells[step] ?? "";
+        if (cell === "" || cell === "-") return [];
+        if (percussionNotes) {
+          if (cell.toLowerCase() !== "x") {
+            throw new Error(`Invalid percussion hit "${cell}". Use an active hit or leave it empty.`);
+          }
+          const articulation = percussionNotes[rowIndex];
+          return articulation === undefined ? [] : [String(articulation)];
+        }
+        if (!/^\d{1,2}$/.test(cell) || Number(cell) > 36) {
+          throw new Error(`Invalid fret "${cell}". Use a fret from 0 to 36.`);
+        }
+        return [`${Number(cell)}.${rowIndex + 1}`];
+      });
+      bar.push(`:16 ${notes.length > 1 ? `(${notes.join(" ")})` : notes[0] ?? "r"}`);
+    }
+    bars.push(bar.join(" "));
+  }
+  return bars.join(" | ");
+}
+
+function instrumentProgram(instrument: string): string {
+  switch (instrument) {
+    case "Nylon":
+      return "24";
+    case "Overdrive":
+      return "29";
+    case "Bass":
+      return "33";
+    case "Drums":
+      return "percussion";
+    default:
+      return "25";
+  }
+}
+
+export function visualTabTracksToAlphaTex(
+  tracks: readonly VisualTabScoreTrack[],
+  title: string,
+  settings: TabScoreSettings = {},
+): string {
+  if (tracks.length === 0) throw new Error("Add at least one instrument track.");
+  const stepsPerBar =
+    settings.timeSignature
+      ? settings.timeSignature.numerator * (16 / settings.timeSignature.denominator)
+      : VISUAL_TAB_STEPS_PER_BAR;
+  if (!Number.isInteger(stepsPerBar) || stepsPerBar < 1) {
+    throw new Error("Unsupported visual tab time signature.");
+  }
+
+  const safeTitle = title.replace(/[\r\n"\\]/g, " ").trim() || "New Tab";
+  const metadata = [`\\title "${safeTitle}"`];
+  if (settings.bpm !== undefined) {
+    if (!Number.isInteger(settings.bpm) || settings.bpm < 20 || settings.bpm > 300) {
+      throw new Error("BPM must be an integer from 20 to 300.");
+    }
+    metadata.push(`\\tempo ${settings.bpm}`);
+  }
+  if (settings.timeSignature) {
+    metadata.push(`\\ts (${settings.timeSignature.numerator} ${settings.timeSignature.denominator})`);
+  }
+
+  const renderedTracks = tracks.map((track) => {
+    const notes = visualTrackToNotes(track.grid, stepsPerBar, track.percussionNotes);
+    const safeName = track.name.replace(/[\r\n"\\]/g, " ").trim() || track.instrument;
+    const properties = [
+      `instrument ${instrumentProgram(track.instrument)}`,
+      `volume ${typeof track.volume === "number" ? track.volume : 1}`,
+      ...(track.muted ? ["mute"] : []),
+      ...(track.solo ? ["solo"] : []),
+    ];
+    const trackHeader = `\\track "${safeName}" { ${properties.join(" ")} }`;
+    const staff = track.percussionNotes
+      ? "\\staff { score }\n\\articulation defaults"
+      : `\\staff { tabs score }\n\\tuning ${track.tuning?.join(" ") ?? "E2 A2 D3 G3 B3 E4"}`;
+    const bars = notes.split(" | ").map((bar, index) => {
+      const safeBarName = settings.barNames?.[index]?.replace(/[\r\n"\\]/g, " ").trim();
+      return safeBarName ? `\\section "${safeBarName}"\n${bar}` : bar;
+    });
+    return `${trackHeader}\n${staff}\n.\n${bars.join(" | ")}`;
+  });
+
+  return `${metadata.join("\n")}\n${renderedTracks.join("\n")}`;
 }
 
 export function tabTitleToAlphaTexFileName(title: string): string {

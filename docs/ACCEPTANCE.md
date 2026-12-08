@@ -134,15 +134,20 @@
   actions appear in this order: Preview ASCII, Import score, Export, Save,
   New tab. New visual scores start with two bars; the editable 16th-note staff
   follows the selected time signature, supports bar names, and updates the
-  rendered score when notes, BPM, or meter change. The score toolbar exposes
+  rendered score when notes, BPM, or meter change. A vertical instrument rail
+  can add, select, duplicate, and remove guitar, bass, and drum tracks; each
+  track previews independently and the rendered AlphaTab score contains every
+  instrument. The score toolbar exposes
   one dynamic Play/Stop button; ~~on-demand Metronome and Tuner dialogs~~
   removed (2026-12-08). The workspace opens fullscreen, uses the selected
   band's color on workspace borders and the New tab icon, and places BPM and
   time-signature controls at the left of the score toolbar. Playback cursor,
   seek, speed, metronome, count-in, selected-bar loops, and
   note audition work. Track visibility/mute/solo/volume/pan/transpose and score
-  layout/notation/zoom/spacing/scroll/print controls work, including Parchment,
-  slash/numbered notation, SoundFont and output-device selection, and MIDI
+  layout/notation/zoom/spacing/scroll/print controls work, including Parchment;
+  low-value Stretch and Fill-final-system controls are removed because they
+  provide no reliable visible effect for all score layouts. Slash/numbered
+  notation, SoundFont and output-device selection, and MIDI
   activity. Advanced AlphaTex inserts at the caret and reports source locations.
   Guitar Pro, AlphaTex, MIDI, WAV, and full-score MusicXML exports download
   from the toolbar's format menu;
@@ -157,7 +162,7 @@
   no AlphaTab score history panel or "save as new" version action. The
   AlphaTab editor has no legacy-grid switch, and existing grid partitures and
   MIDI/ASCII workflows remain available through their compatibility path.
-  (FR-097–FR-098, FR-109, FR-112–FR-113)
+  (FR-097–FR-098, FR-109, FR-112–FR-113, FR-116)
 - **Public access and membership**: anonymous users can load the Music Toolkit,
   public aliases, and membership plans; anonymous requests to Account,
   Production Studio, Prompt Library, and private APIs are gated. Membership

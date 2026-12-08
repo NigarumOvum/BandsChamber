@@ -48,7 +48,7 @@ export function PWAInstallButton({ className = "" }: { className?: string }) {
               <ol className="space-y-3 text-xs text-[var(--color-foreground)] mb-5">
                 <li className="flex items-start gap-2.5">
                   <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--color-surface-strong)] text-[10px] font-bold">1</span>
-                  <span>Tap the <Share className="inline h-3.5 w-3.5 text-sky-400 mx-0.5" /> <strong>Share</strong> button in Safari's bottom toolbar.</span>
+                  <span>Tap the <Share className="inline h-3.5 w-3.5 text-sky-400 mx-0.5" /> <strong>Share</strong> button in Safari&rsquo;s bottom toolbar.</span>
                 </li>
                 <li className="flex items-start gap-2.5">
                   <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--color-surface-strong)] text-[10px] font-bold">2</span>

@@ -11,7 +11,7 @@ export type TimeSignature = {
 export const NOTE_DIVISIONS = [8, 16, 32] as const;
 export type NoteDivision = (typeof NOTE_DIVISIONS)[number];
 
-export type TabInstrumentType = "Steel" | "Nylon" | "Bass" | "Overdrive";
+export type TabInstrumentType = "Steel" | "Nylon" | "Bass" | "Overdrive" | "Drums";
 
 export type TabFretboardTrack = {
   id: string;

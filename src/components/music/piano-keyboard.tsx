@@ -76,6 +76,8 @@ function OctaveKeyboard({
                 key={id}
                 type="button"
                 onClick={() => onPress(note, octave)}
+                aria-label={`${note}${octave}`}
+                aria-pressed={active || pressedKeys.has(id)}
                 className={`relative flex-1 rounded-sm transition-all duration-75 ${
                   active
                     ? "bg-[var(--color-copper)]"
@@ -101,6 +103,8 @@ function OctaveKeyboard({
                   key={id}
                   type="button"
                   onClick={() => onPress(key.note, octave)}
+                  aria-label={`${key.note}${octave}`}
+                  aria-pressed={active || pressedKeys.has(id)}
                   className={`pointer-events-auto absolute h-full w-[10%] rounded-sm transition-all duration-75 ${
                     active
                       ? "bg-[var(--color-copper)] ring-1 ring-white/20"

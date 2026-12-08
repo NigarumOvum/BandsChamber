@@ -337,7 +337,9 @@ export function DawClient() {
   const { songs } = useProductionSong();
   const { t } = useI18n();
   const translateRef = useRef(t);
-  translateRef.current = t;
+  useEffect(() => {
+    translateRef.current = t;
+  }, [t]);
   const stopPlaybackRef = useRef<(() => void) | null>(null);
   const playbackStartedAtRef = useRef(0);
   const playbackOffsetRef = useRef(0);
@@ -495,10 +497,12 @@ export function DawClient() {
   const latestLocalDraftKeyRef = useRef(localDraftKey);
   const latestScopeKeyRef = useRef(scopeKey);
   const latestLoadedScopeKeyRef = useRef(loadedScopeKey);
-  latestSessionSnapshotRef.current = sessionSnapshot;
-  latestLocalDraftKeyRef.current = localDraftKey;
-  latestScopeKeyRef.current = scopeKey;
-  latestLoadedScopeKeyRef.current = loadedScopeKey;
+  useEffect(() => {
+    latestSessionSnapshotRef.current = sessionSnapshot;
+    latestLocalDraftKeyRef.current = localDraftKey;
+    latestScopeKeyRef.current = scopeKey;
+    latestLoadedScopeKeyRef.current = loadedScopeKey;
+  }, [sessionSnapshot, localDraftKey, scopeKey, loadedScopeKey]);
 
   const updateLayer = useCallback((layerId: string, patch: Partial<LayerRecord>) => {
     setLayers((current) => current.map((layer) => (
@@ -543,6 +547,7 @@ export function DawClient() {
   useEffect(() => {
     if (!userId || !localDraftKey) return;
     let cancelled = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setIsLoadingProject(true);
     setLoadedScopeKey("");
     lastWrittenDraftRef.current = null;

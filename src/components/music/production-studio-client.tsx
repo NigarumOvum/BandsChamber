@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Music,
@@ -843,24 +843,24 @@ function ProductionStudioDashboard({
     }
   };
 
-  const handleDragStart = (e: any, songId: string) => {
+  const handleDragStart = (e: unknown, songId: string) => {
     setDraggedSong(songId);
-    const dt = e.dataTransfer;
+    const dt = (e as DragEvent).dataTransfer;
     if (dt) {
       dt.effectAllowed = "move";
     }
   };
 
-  const handleDragOver = (e: any) => {
-    e.preventDefault();
-    const dt = e.dataTransfer;
+  const handleDragOver = (e: unknown) => {
+    (e as DragEvent).preventDefault();
+    const dt = (e as DragEvent).dataTransfer;
     if (dt) {
       dt.dropEffect = "move";
     }
   };
 
-  const handleDrop = (e: any, targetSongId: string) => {
-    e.preventDefault();
+  const handleDrop = (e: unknown, targetSongId: string) => {
+    (e as DragEvent).preventDefault();
     if (!draggedSong || draggedSong === targetSongId) return;
 
     const draggedIndex = songs.findIndex(s => s.id === draggedSong);
@@ -1409,9 +1409,9 @@ function ProductionStudioDashboard({
               <motion.div
                 key={song.id}
                 draggable
-                onDragStart={(e) => handleDragStart(e as any, song.id)}
-                onDragOver={(e) => handleDragOver(e as any)}
-                onDrop={(e) => handleDrop(e as any, song.id)}
+                onDragStart={(e) => handleDragStart(e, song.id)}
+                onDragOver={(e) => handleDragOver(e)}
+                onDrop={(e) => handleDrop(e, song.id)}
                 onDragEnd={handleDragEnd}
                 whileHover={{ y: -3 }}
                 transition={{ type: "spring", stiffness: 320, damping: 24 }}
@@ -1628,7 +1628,7 @@ function ProductionStudioDashboard({
               <div className="mb-3 flex items-center gap-2">
                 <div
                   className="h-3 w-3 rounded-full"
-                  style={{ backgroundColor: (column as any).color || "#f59e0b" }}
+                  style={{ backgroundColor: (column as { color?: string }).color || "#f59e0b" }}
                 />
                 <h3
                   className="text-sm font-bold"
@@ -1684,9 +1684,9 @@ function ProductionStudioDashboard({
               <motion.div
                 key={song.id}
                 draggable
-                onDragStart={(e) => handleDragStart(e as any, song.id)}
-                onDragOver={(e) => handleDragOver(e as any)}
-                onDrop={(e) => handleDrop(e as any, song.id)}
+                onDragStart={(e) => handleDragStart(e, song.id)}
+                onDragOver={(e) => handleDragOver(e)}
+                onDrop={(e) => handleDrop(e, song.id)}
                 onDragEnd={handleDragEnd}
                 whileHover={{ scale: 1.01 }}
                 transition={{ type: "spring", stiffness: 320, damping: 24 }}
@@ -2438,7 +2438,7 @@ function ProductionStudioDashboard({
                   <div className="space-y-1">
                     {filteredCommands.length === 0 ? (
                       <div className="px-3 py-8 text-center text-sm text-[var(--color-sand-2)]">
-                        No results found for "{commandSearch}"
+                        No results found for &ldquo;{commandSearch}&rdquo;
                       </div>
                     ) : (
                       filteredCommands.map(cmd => (

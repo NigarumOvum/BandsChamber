@@ -73,4 +73,21 @@ describe("tab-midi-export", () => {
     expect(parsed.tracks.some((t) => t.name === "Rhythm")).toBe(true);
     expect(parsed.tracks.some((t) => t.name === "Muted Track")).toBe(false);
   });
+
+  it("exports percussion hits on the MIDI drum channel", () => {
+    const bytes = exportTabToMidiBytes([{
+      id: "drums",
+      name: "Drums",
+      instrument: "Drums",
+      tuningId: "drums-kit",
+      grid: [
+        { label: "Kick", cells: ["x", "-", "-", "-"] },
+        { label: "Snare", cells: ["-", "-", "x", "-"] },
+      ],
+    }], { noteDivision: 16 });
+    const parsed = parseMidiFile(bytes.buffer as ArrayBuffer);
+    const drums = parsed.tracks.find((track) => track.name === "Drums");
+
+    expect(drums?.notes.map((note) => note.note)).toEqual([36, 38]);
+  });
 });

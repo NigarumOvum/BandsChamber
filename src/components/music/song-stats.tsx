@@ -77,6 +77,7 @@ export function SongStatisticsDashboard({
       songsByMonth[month] = (songsByMonth[month] || 0) + 1;
     }
 
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setStats({
       totalSongs: songs.length,
       keys,

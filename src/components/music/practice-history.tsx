@@ -35,6 +35,7 @@ export function PracticeHistory() {
 
   useEffect(() => {
     const todaySess = sessions.filter((s) => s.date.startsWith(today));
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setTodaySessions(todaySess);
 
     const oneWeekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);

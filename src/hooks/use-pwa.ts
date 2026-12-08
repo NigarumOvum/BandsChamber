@@ -37,6 +37,7 @@ export function usePWA() {
   useEffect(() => {
     if (typeof window === "undefined") return;
 
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setIsOffline(!window.navigator.onLine);
 
     const userAgent = window.navigator.userAgent.toLowerCase();

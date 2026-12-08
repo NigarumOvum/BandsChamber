@@ -13,7 +13,8 @@ export function AudioProvider({ children }: { children: ReactNode }) {
 
   const getAudioContext = () => {
     if (!audioContextRef.current) {
-      audioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const audioWindow = window as typeof window & { webkitAudioContext?: typeof AudioContext };
+      audioContextRef.current = new (window.AudioContext || audioWindow.webkitAudioContext!)();
     }
     if (audioContextRef.current.state === "suspended") {
       void audioContextRef.current.resume();

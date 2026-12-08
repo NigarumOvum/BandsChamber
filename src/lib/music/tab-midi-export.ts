@@ -21,6 +21,14 @@ export type TabMidiExportOptions = {
 };
 
 const CHROMATIC_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const DRUM_MIDI_NOTES: Record<string, number> = {
+  Kick: 36,
+  Snare: 38,
+  "Closed HH": 42,
+  "Open HH": 46,
+  Crash: 49,
+  Tom: 45,
+};
 
 export function noteNameToMidiNumber(noteName: string): number {
   const match = noteName.match(/^([A-G]#?)(-?\d+)$/);
@@ -135,28 +143,39 @@ export function exportTabToMidiBytes(
 
   // ── Instrument Tracks ──────────────────────────────────────────────────────
   tracksToExport.forEach((track, trackIdx) => {
-    const channel = trackIdx % 16 === 9 ? (trackIdx + 1) % 16 : trackIdx % 16; // Skip MIDI drum channel 10 (index 9)
-    const tuningPresets = track.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
+    const isDrums = track.instrument === "Drums";
+    const channel = isDrums
+      ? 9
+      : trackIdx % 16 === 9
+        ? (trackIdx + 1) % 16
+        : trackIdx % 16; // Skip MIDI drum channel 10 (index 9)
+    const tuningPresets = isDrums ? [] : track.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
     const preset = tuningPresets.find((t) => t.id === track.tuningId) || tuningPresets[0];
 
     // Tuning strings in tab-studio are rendered top-to-bottom reversed (high E on top, low E on bottom)
     // Let's resolve each string's base MIDI note:
-    const stringMidiNotes = [...preset.strings].reverse().map((s) => noteNameToMidiNumber(s.note));
+    const stringMidiNotes = preset
+      ? [...preset.strings].reverse().map((s) => noteNameToMidiNumber(s.note))
+      : [];
 
     const events: ScheduledMidiEvent[] = [];
     const volumeFactor = typeof track.volume === "number" ? Math.max(0.1, Math.min(1.5, track.volume)) : 1.0;
     const baseVelocity = Math.max(1, Math.min(127, Math.round(92 * volumeFactor)));
 
     track.grid.forEach((row, stringIdx) => {
-      if (stringIdx >= stringMidiNotes.length) return;
+      if (!isDrums && stringIdx >= stringMidiNotes.length) return;
       const baseMidi = stringMidiNotes[stringIdx];
 
       row.cells.forEach((cell, stepIdx) => {
         if (!cell || cell === "-") return;
         const fret = parseInt(cell, 10);
-        if (Number.isNaN(fret) || fret < 0 || fret > 36) return;
+        if (!isDrums && (Number.isNaN(fret) || fret < 0 || fret > 36)) return;
+        if (isDrums && cell.toLowerCase() !== "x") return;
 
-        const midiNote = Math.max(0, Math.min(127, baseMidi + fret));
+        const midiNote = isDrums
+          ? DRUM_MIDI_NOTES[row.label]
+          : Math.max(0, Math.min(127, (baseMidi ?? 0) + fret));
+        if (midiNote === undefined) return;
         const startTick = stepIdx * stepTicks;
         const endTick = startTick + noteDurationTicks;
 

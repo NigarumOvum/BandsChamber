@@ -110,7 +110,8 @@ export function BassLineGenerator() {
       if (!frequency) return;
 
       try {
-        const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
+        const audioWindow = window as typeof window & { webkitAudioContext?: typeof AudioContext };
+        const ctx = new (window.AudioContext || audioWindow.webkitAudioContext!)();
         const oscillator = ctx.createOscillator();
         const gain = ctx.createGain();
 

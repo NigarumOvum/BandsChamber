@@ -28,8 +28,6 @@ export type AlphaTabScorePreferences = {
   numbered: boolean;
   scale: number;
   spacingRatio: number;
-  stretchForce: number;
-  lastSystemFillThreshold: number;
   masterVolume: number;
   playbackSpeed: number;
   metronome: boolean;
@@ -57,8 +55,6 @@ export const DEFAULT_ALPHATAB_SCORE_PREFERENCES: AlphaTabScorePreferences = {
   numbered: false,
   scale: 1,
   spacingRatio: Math.SQRT2,
-  stretchForce: 1,
-  lastSystemFillThreshold: 1,
   masterVolume: 1,
   playbackSpeed: 1,
   metronome: false,
@@ -146,8 +142,6 @@ export function sanitizeAlphaTabScorePreferences(value: unknown): AlphaTabScoreP
     numbered: candidate.numbered === true,
     scale: boundedNumber(candidate.scale, 1, 0.6, 2),
     spacingRatio: boundedNumber(candidate.spacingRatio, Math.SQRT2, 1.2, 2),
-    stretchForce: boundedNumber(candidate.stretchForce, 1, 0.1, 2),
-    lastSystemFillThreshold: boundedNumber(candidate.lastSystemFillThreshold, 1, 0, 1),
     masterVolume: boundedNumber(candidate.masterVolume, 1, 0, 3),
     playbackSpeed: boundedNumber(candidate.playbackSpeed, 1, 0.5, 1.5),
     metronome: candidate.metronome === true,

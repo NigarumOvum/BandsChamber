@@ -113,6 +113,7 @@ export function WaveformVisualizer({
 
   useEffect(() => {
     if (stream) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setupAudio();
     }
   }, [stream, setupAudio]);

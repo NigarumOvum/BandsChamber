@@ -8,9 +8,12 @@ import {
   ClipboardPaste,
   Copy,
   Download,
+  Drum,
   Eraser,
   Eye,
   FastForward,
+  Guitar,
+  Headphones,
   Layers,
   Minus,
   Music,
@@ -49,7 +52,6 @@ import {
   stepsPerBeat,
   type NoteDivision,
   type TimeSignature,
-  type TabFretboardTrack,
 } from "@/lib/music/tab-grid";
 import { parseMidiFile, type MidiTrackData, type ParsedMidi } from "@/lib/music/midi-parser";
 import { exportTabToMidiBlob } from "@/lib/music/tab-midi-export";
@@ -57,7 +59,7 @@ import {
   DEFAULT_TAB_NOTES,
   tabNotesToAlphaTex,
   tabTitleToAlphaTexFileName,
-  visualTabGridToNotes,
+  visualTabTracksToAlphaTex,
   VISUAL_TAB_STEPS_PER_BAR,
 } from "@/lib/music/tab-notes";
 import {
@@ -84,7 +86,7 @@ const AlphaTabScoreViewer = dynamic(
   () => import("@/components/music/alphatab-score-viewer").then((module) => module.AlphaTabScoreViewer),
   { ssr: false },
 );
-type InstrumentType = "Steel" | "Nylon" | "Bass" | "Overdrive";
+type InstrumentType = "Steel" | "Nylon" | "Bass" | "Overdrive" | "Drums";
 
 const TAB_DRAFT_KEY = "tab_studio_draft_v1";
 const VISUAL_TAB_STRINGS = ["e", "B", "G", "D", "A", "E"] as const;
@@ -158,8 +160,42 @@ const TIME_SIGNATURES: TimeSignature[] = [
   { numerator: 12, denominator: 8 },
 ];
 
-const INSTRUMENT_TYPES: InstrumentType[] = ["Steel", "Nylon", "Bass", "Overdrive"];
+const INSTRUMENT_TYPES: InstrumentType[] = ["Steel", "Nylon", "Bass", "Overdrive", "Drums"];
 const FRETBOARD_COMPOSITION_FORMAT = "fretboard-grid-v1";
+const DRUM_TRACK_ID = "drums-kit";
+const DRUM_ROWS = [
+  { label: "Kick", articulation: 36 },
+  { label: "Snare", articulation: 38 },
+  { label: "Closed HH", articulation: 42 },
+  { label: "Open HH", articulation: 46 },
+  { label: "Crash", articulation: 49 },
+  { label: "Tom", articulation: 45 },
+] as const;
+
+function trackTuningOptions(instrument: InstrumentType): TuningPreset[] {
+  if (instrument === "Drums") return [];
+  return instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
+}
+
+function trackStringRows(instrument: InstrumentType, tuningId: string): StringFreq[] {
+  if (instrument === "Drums") {
+    return DRUM_ROWS.map((row) => ({ label: row.label, note: String(row.articulation), base: row.articulation }));
+  }
+  const options = trackTuningOptions(instrument);
+  const tuning = options.find((preset) => preset.id === tuningId) || options[0];
+  return stringsFromTuning(tuning);
+}
+
+function instrumentTrackName(instrument: InstrumentType, index: number): string {
+  const label = {
+    Steel: "Steel Guitar",
+    Nylon: "Nylon Guitar",
+    Overdrive: "Overdrive Guitar",
+    Bass: "Bass",
+    Drums: "Drums",
+  }[instrument];
+  return `${label} ${index}`;
+}
 
 export type MultiTrackItem = {
   index: number;
@@ -183,6 +219,16 @@ function buildEmptyGrid(strings: StringFreq[], columns: number): GridRow[] {
     label: string.label,
     cells: Array.from({ length: columns }, () => "-"),
   }));
+}
+
+function createDefaultFretboard(columns: number): FretboardTrack {
+  return {
+    id: "fretboard-1",
+    name: "Steel 1",
+    instrument: "Steel",
+    tuningId: "guitar-standard",
+    grid: buildEmptyGrid(stringsFromTuning(GUITAR_TUNINGS[0]), columns),
+  };
 }
 
 function parseFretboardComposition(content: string): FretboardComposition | null {
@@ -422,15 +468,9 @@ export function TabStudioClient() {
   const scoreFileInputRef = useRef<HTMLInputElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
 
-  const [columnCount, setColumnCount] = useState(16);
+  const [columnCount, setColumnCount] = useState(VISUAL_TAB_STEPS_PER_BAR * 2);
   const [fretboards, setFretboards] = useState<FretboardTrack[]>(() => [
-    {
-      id: "fretboard-1",
-      name: "Fretboard 1 (Steel Guitar)",
-      instrument: "Steel",
-      tuningId: "guitar-standard",
-      grid: buildEmptyGrid(stringsFromTuning(GUITAR_TUNINGS[0]), 16),
-    },
+    createDefaultFretboard(VISUAL_TAB_STEPS_PER_BAR * 2),
   ]);
   const [activeFretboardId, setActiveFretboardId] = useState<string>("fretboard-1");
 
@@ -449,6 +489,7 @@ export function TabStudioClient() {
   const grid = activeFretboard.grid;
 
   const [isPlaying, setIsPlaying] = useState(false);
+  const [previewTrackId, setPreviewTrackId] = useState<string | null>(null);
   const [loopPlayback, setLoopPlayback] = useState(false);
   const [bpm, setBpm] = useState(120);
   const [timeSignature, setTimeSignature] = useState<TimeSignature>({ numerator: 4, denominator: 4 });
@@ -467,7 +508,6 @@ export function TabStudioClient() {
   const [activeAlphaTabPartitureId, setActiveAlphaTabPartitureId] = useState<string | null>(null);
   const [alphaTabScoreLoaded, setAlphaTabScoreLoaded] = useState(false);
   const [alphaTabAsciiPreview, setAlphaTabAsciiPreview] = useState("");
-  const [visualTabGrid, setVisualTabGrid] = useState<string[][]>(() => createEmptyVisualTabGrid());
   const [visualTabBarNames, setVisualTabBarNames] = useState<string[]>(["", ""]);
   const [visualTabGridEdited, setVisualTabGridEdited] = useState(false);
   const [renderedTabNotesSource, setRenderedTabNotesSource] = useState<string | null>(null);
@@ -506,10 +546,82 @@ export function TabStudioClient() {
   );
   const visualTabStepsPerBar = stepsPerBar(timeSignature, 16);
   const visualTabStepsPerBeat = stepsPerBeat(timeSignature, 16);
-  const tabNotesSource = useMemo(
-    () => visualTabGridToNotes(visualTabGrid, visualTabStepsPerBar),
-    [visualTabGrid, visualTabStepsPerBar],
+  const visualTabGrid = useMemo(
+    () => activeFretboard.grid.map((row) =>
+      row.cells.map((cell) => cell === "-" ? "" : cell),
+    ),
+    [activeFretboard.grid],
   );
+  const setVisualTabGrid = useCallback((
+    updater: string[][] | ((current: string[][]) => string[][]),
+  ) => {
+    setFretboards((current) => {
+      const active = current.find((track) => track.id === activeFretboardId) ?? current[0];
+      if (!active) return current;
+      const normalized = active.grid.map((row) =>
+        row.cells.map((cell) => cell === "-" ? "" : cell),
+      );
+      const nextGrid = typeof updater === "function" ? updater(normalized) : updater;
+      const nextColumnCount = nextGrid[0]?.length ?? 0;
+      return current.map((track) => {
+        if (track.id === active.id) {
+          return {
+            ...track,
+            grid: track.grid.map((row, rowIndex) => ({
+              ...row,
+              cells: (nextGrid[rowIndex] ?? []).map((cell) => cell === "" ? "-" : cell),
+            })),
+          };
+        }
+        return {
+          ...track,
+          grid: track.grid.map((row) => ({
+            ...row,
+            cells: Array.from(
+              { length: nextColumnCount },
+              (_, index) => row.cells[index] ?? "-",
+            ),
+          })),
+        };
+      });
+    });
+  }, [activeFretboardId]);
+  const tabNotesSource = useMemo(
+    () => fretboards.some((track) =>
+      track.grid.some((row) => row.cells.some((cell) => cell !== "" && cell !== "-")),
+    ) ? JSON.stringify(fretboards.map((track) => ({
+      id: track.id,
+      name: track.name,
+      instrument: track.instrument,
+      tuningId: track.tuningId,
+      grid: track.grid,
+      muted: track.muted,
+      solo: track.solo,
+      volume: track.volume,
+    }))) : "",
+    [fretboards],
+  );
+  const visualScoreTracks = useMemo(() => fretboards.map((track) => {
+    const tuning = track.instrument === "Drums"
+      ? []
+      : trackTuningOptions(track.instrument)
+          .find((option) => option.id === track.tuningId)
+          ?.strings.map((string) => string.note)
+        ?? trackTuningOptions(track.instrument)[0]?.strings.map((string) => string.note)
+        ?? [];
+    return {
+      name: track.name,
+      instrument: track.instrument,
+      grid: track.grid,
+      tuning,
+      percussionNotes: track.instrument === "Drums"
+        ? DRUM_ROWS.map((row) => row.articulation)
+        : undefined,
+      muted: track.muted,
+      solo: track.solo,
+      volume: track.volume,
+    };
+  }), [fretboards]);
   const tabNotesRenderKey = useMemo(
     () => JSON.stringify({ notes: tabNotesSource, bpm, timeSignature, barNames: visualTabBarNames }),
     [bpm, tabNotesSource, timeSignature, visualTabBarNames],
@@ -528,14 +640,10 @@ export function TabStudioClient() {
   const [activeTrackIndex, setActiveTrackIndex] = useState<number>(0);
 
   const tuningOptions = useMemo(() => {
-    return instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
+    return trackTuningOptions(instrument);
   }, [instrument]);
 
-  const activeTuning = useMemo(() => {
-    return tuningOptions.find((t) => t.id === tuningId) || tuningOptions[0];
-  }, [tuningId, tuningOptions]);
-
-  const strings = useMemo(() => stringsFromTuning(activeTuning), [activeTuning]);
+  const strings = useMemo(() => trackStringRows(instrument, tuningId), [instrument, tuningId]);
 
   const setGrid = useCallback((updater: GridRow[] | ((current: GridRow[]) => GridRow[])) => {
     setFretboards((current) =>
@@ -619,20 +727,22 @@ export function TabStudioClient() {
   }, [handleHistoryShortcut]);
 
   function changeFretboardInstrument(fretboardId: string, nextInst: InstrumentType) {
-    const nextOptions = nextInst === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
+    const nextOptions = trackTuningOptions(nextInst);
     const nextTuning = nextOptions[0];
-    const nextStrings = stringsFromTuning(nextTuning);
+    const nextTuningId = nextInst === "Drums" ? DRUM_TRACK_ID : nextTuning.id;
+    const nextStrings = trackStringRows(nextInst, nextTuningId);
     setFretboards((current) =>
       current.map((fb) => {
         if (fb.id !== fretboardId) return fb;
         return {
           ...fb,
           instrument: nextInst,
-          tuningId: nextTuning.id,
+          name: instrumentTrackName(nextInst, current.indexOf(fb) + 1),
+          tuningId: nextTuningId,
           grid: reconcileTabGridRows(
             fb.grid,
             nextStrings.map((s) => s.label),
-            columnCount,
+            fb.grid[0]?.cells.length ?? columnCount,
           ),
         };
       })
@@ -643,7 +753,8 @@ export function TabStudioClient() {
     setFretboards((current) =>
       current.map((fb) => {
         if (fb.id !== fretboardId) return fb;
-        const opts = fb.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
+        const opts = trackTuningOptions(fb.instrument);
+        if (opts.length === 0) return fb;
         const nextTuning = opts.find((t) => t.id === nextTuningId) ?? opts[0];
         const nextStrings = stringsFromTuning(nextTuning);
         return {
@@ -652,7 +763,7 @@ export function TabStudioClient() {
           grid: reconcileTabGridRows(
             fb.grid,
             nextStrings.map((s) => s.label),
-            columnCount,
+            fb.grid[0]?.cells.length ?? columnCount,
           ),
         };
       })
@@ -661,16 +772,20 @@ export function TabStudioClient() {
 
   function addFretboard() {
     const nextNum = fretboards.length + 1;
-    const defaultInst: InstrumentType = fretboards.some((f) => f.instrument === "Bass") ? "Steel" : "Bass";
-    const tuningOpts = defaultInst === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
+    const instrumentOrder: InstrumentType[] = ["Steel", "Bass", "Drums", "Nylon", "Overdrive"];
+    const defaultInst = instrumentOrder.find((candidate) =>
+      !fretboards.some((track) => track.instrument === candidate),
+    ) ?? "Steel";
+    const tuningOpts = trackTuningOptions(defaultInst);
     const newTuning = tuningOpts[0];
-    const newStrings = stringsFromTuning(newTuning);
+    const newTuningId = defaultInst === "Drums" ? DRUM_TRACK_ID : newTuning.id;
+    const newStrings = trackStringRows(defaultInst, newTuningId);
     const newFretboard: FretboardTrack = {
       id: `fretboard-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      name: `Fretboard ${nextNum} (${defaultInst})`,
+      name: instrumentTrackName(defaultInst, nextNum),
       instrument: defaultInst,
-      tuningId: newTuning.id,
-      grid: buildEmptyGrid(newStrings, columnCount),
+      tuningId: newTuningId,
+      grid: buildEmptyGrid(newStrings, fretboards[0]?.grid[0]?.cells.length ?? columnCount),
     };
     setFretboards((current) => [...current, newFretboard]);
     setActiveFretboardId(newFretboard.id);
@@ -684,6 +799,11 @@ export function TabStudioClient() {
     }
     const target = fretboards.find((fb) => fb.id === id);
     setFretboards((current) => current.filter((fb) => fb.id !== id));
+    if (previewTrackId === id) {
+      setPreviewTrackId(null);
+      setIsPlaying(false);
+      setPlayhead(-1);
+    }
     if (activeFretboardId === id) {
       const remaining = fretboards.filter((fb) => fb.id !== id);
       setActiveFretboardId(remaining[0]?.id ?? "");
@@ -805,14 +925,14 @@ export function TabStudioClient() {
 
     return multiFretboardToAscii(
       fretboards.map((fb) => {
-        const opts = fb.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
+        const opts = trackTuningOptions(fb.instrument);
         const t = opts.find((preset) => preset.id === fb.tuningId) || opts[0];
         return {
           id: fb.id,
           name: fb.name,
           instrument: fb.instrument,
           tuningId: fb.tuningId,
-          tuningName: t.name,
+          tuningName: t?.name ?? "Drum Kit",
           grid: fb.grid,
         };
       }),
@@ -909,6 +1029,7 @@ export function TabStudioClient() {
 
   // Preload real string samples in the background; grid keeps playing live regardless.
   useEffect(() => {
+    if (instrument === "Drums") return;
     const pluck: PluckInstrument =
       instrument === "Nylon" ? "guitar-nylon" : instrument === "Bass" ? "bass" : "guitar-steel";
     void preloadPluck(getAudioContext(), pluck).catch(() => undefined);
@@ -922,6 +1043,7 @@ export function TabStudioClient() {
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
       event.preventDefault();
+      setPreviewTrackId(null);
       setIsPlaying((current) => !current);
     };
     window.addEventListener("keydown", onKeyDown);
@@ -963,6 +1085,41 @@ export function TabStudioClient() {
     playReferencePluck(ctx, freq, pluck, time, 0.9, masterGain, duration);
   }, [createOverdriveCurve, getAudioContext]);
 
+  const playDrumHit = useCallback((articulation: number, time: number, duration: number, volume = 1) => {
+    const ctx = getAudioContext();
+    const gain = ctx.createGain();
+    const level = 0.24 * Math.max(0, Math.min(2, volume));
+    gain.gain.setValueAtTime(level, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + Math.max(0.05, duration));
+    gain.connect(ctx.destination);
+
+    if (articulation === 36) {
+      const oscillator = ctx.createOscillator();
+      oscillator.frequency.setValueAtTime(140, time);
+      oscillator.frequency.exponentialRampToValueAtTime(45, time + 0.12);
+      oscillator.connect(gain);
+      oscillator.start(time);
+      oscillator.stop(time + 0.18);
+      return;
+    }
+
+    const length = Math.ceil(ctx.sampleRate * 0.25);
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let index = 0; index < length; index += 1) {
+      data[index] = Math.random() * 2 - 1;
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = articulation === 38 || articulation === 40 ? "bandpass" : "highpass";
+    filter.frequency.value = articulation === 49 ? 5200 : articulation === 46 ? 7800 : 2200;
+    source.connect(filter);
+    filter.connect(gain);
+    source.start(time);
+    source.stop(time + Math.max(0.05, duration));
+  }, [getAudioContext]);
+
   const playMetronomeClick = useCallback((time: number, accent: boolean) => {
     const ctx = getAudioContext();
     playMetronomeSound(ctx, "woodblock", accent, 0.75, time, !accent);
@@ -989,14 +1146,16 @@ export function TabStudioClient() {
       }
       const hasAnySolo = fretboards.some((fb) => fb.solo);
       fretboards.forEach((fb) => {
+        if (previewTrackId && fb.id !== previewTrackId) return;
         if (hasAnySolo ? !fb.solo : fb.muted) return;
         const trackVolume = typeof fb.volume === "number" ? fb.volume : 1.0;
-        const tuningOpts = fb.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
-        const fbTuning = tuningOpts.find((t) => t.id === fb.tuningId) || tuningOpts[0];
-        const fbStrings = stringsFromTuning(fbTuning);
+        const fbStrings = trackStringRows(fb.instrument, fb.tuningId);
         fb.grid.forEach((row, stringIdx) => {
           const cell = row.cells[step];
-          if (cell !== "-" && cell !== "" && cell !== undefined) {
+          if (fb.instrument === "Drums" && cell === "x") {
+            const articulation = DRUM_ROWS[stringIdx]?.articulation;
+            if (articulation) playDrumHit(articulation, time, stepDuration * (noteLength / 100), trackVolume);
+          } else if (cell !== "-" && cell !== "" && cell !== undefined) {
             const fretNum = parseInt(cell, 10);
             if (!Number.isNaN(fretNum) && fretNum >= 0 && stringIdx < fbStrings.length) {
               playPluck(fretNum, stringIdx, fb.instrument, fbStrings, time, stepDuration * (noteLength / 100), trackVolume);
@@ -1017,6 +1176,7 @@ export function TabStudioClient() {
         if (currentStep >= maxColumns) {
           if (!loopPlayback) {
             setIsPlaying(false);
+            setPreviewTrackId(null);
             setPlayhead(-1);
             return;
           }
@@ -1047,7 +1207,9 @@ export function TabStudioClient() {
     metronome,
     getAudioContext,
     playMetronomeClick,
+    playDrumHit,
     playPluck,
+    previewTrackId,
     playhead,
   ]);
 
@@ -1063,13 +1225,15 @@ export function TabStudioClient() {
   useEffect(() => {
     skipDirtyCheckRef.current = true;
     if (!selectedSongId) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setSavedPartitures([]);
       setActivePartitureId(null);
       setActiveAlphaTabPartitureId(null);
       setAlphaTabScore(null);
       setAlphaTabScoreLoaded(false);
       setAlphaTabAsciiPreview("");
-      setVisualTabGrid(createEmptyVisualTabGrid(stepsPerBar(timeSignatureRef.current, 16) * 2));
+      setFretboards([createDefaultFretboard(stepsPerBar(timeSignatureRef.current, 16) * 2)]);
+      setActiveFretboardId("fretboard-1");
       setVisualTabBarNames(["", ""]);
       setVisualTabGridEdited(false);
       setRenderedTabNotesSource(null);
@@ -1092,7 +1256,8 @@ export function TabStudioClient() {
     setAlphaTabScore(null);
     setAlphaTabScoreLoaded(false);
     setAlphaTabAsciiPreview("");
-    setVisualTabGrid(createEmptyVisualTabGrid(stepsPerBar(timeSignatureRef.current, 16) * 2));
+    setFretboards([createDefaultFretboard(stepsPerBar(timeSignatureRef.current, 16) * 2)]);
+    setActiveFretboardId("fretboard-1");
     setVisualTabBarNames(["", ""]);
     setVisualTabGridEdited(false);
     setRenderedTabNotesSource(null);
@@ -1155,6 +1320,7 @@ export function TabStudioClient() {
       if (activePartitureId) return;
 
       if (Array.isArray(draft.fretboards) && draft.fretboards.length > 0) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         setFretboards(draft.fretboards);
         if (draft.activeFretboardId) setActiveFretboardId(draft.activeFretboardId);
         const cols = Math.max(1, ...draft.fretboards[0].grid.map((row) => row.cells.length));
@@ -1163,15 +1329,16 @@ export function TabStudioClient() {
         const restoredInstrument = draft.instrument && INSTRUMENT_TYPES.includes(draft.instrument)
           ? draft.instrument
           : "Steel";
-        const tuningOptions = restoredInstrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
+        const tuningOptions = trackTuningOptions(restoredInstrument);
         const tuning = tuningOptions.find((preset) => preset.id === draft.tuningId) ?? tuningOptions[0];
-        const restoredStrings = stringsFromTuning(tuning);
+        const restoredTuningId = restoredInstrument === "Drums" ? DRUM_TRACK_ID : tuning.id;
+        const restoredStrings = trackStringRows(restoredInstrument, restoredTuningId);
         const cols = Math.max(1, ...draft.grid.map((row) => row.cells.length));
         const singleFb: FretboardTrack = {
           id: "fretboard-1",
           name: `Fretboard 1 (${restoredInstrument})`,
           instrument: restoredInstrument,
-          tuningId: tuning.id,
+          tuningId: restoredTuningId,
           grid: reconcileTabGridRows(
             draft.grid,
             restoredStrings.map((string) => string.label),
@@ -1498,9 +1665,7 @@ export function TabStudioClient() {
     if (composition) {
       if (composition.fretboards && composition.fretboards.length > 0) {
         const loadedFretboards = composition.fretboards.map((fb, idx) => {
-          const tuningOpts = fb.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
-          const fbTuning = tuningOpts.find((preset) => preset.id === fb.tuningId) || tuningOpts[0];
-          const targetStrings = stringsFromTuning(fbTuning);
+          const targetStrings = trackStringRows(fb.instrument, fb.tuningId);
           return {
             ...fb,
             id: fb.id || `fretboard-${idx + 1}`,
@@ -1515,9 +1680,7 @@ export function TabStudioClient() {
         setFretboards(loadedFretboards);
         setActiveFretboardId(loadedFretboards[0]?.id ?? "fretboard-1");
       } else {
-        const tuningOptions = composition.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
-        const tuning = tuningOptions.find((option) => option.id === composition.tuningId) || tuningOptions[0];
-        const targetStrings = stringsFromTuning(tuning);
+        const targetStrings = trackStringRows(composition.instrument, composition.tuningId);
         const reconciled = reconcileTabGridRows(
           composition.grid,
           targetStrings.map((string) => string.label),
@@ -1589,9 +1752,9 @@ export function TabStudioClient() {
       return;
     }
     const targetFb = activeFretboard;
-    const tuningOpts = targetFb.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
-    const fbTuning = tuningOpts.find((t) => t.id === targetFb.tuningId) || tuningOpts[0];
-    const parsed = parseAsciiTab(pastedAscii, stringsFromTuning(fbTuning));
+    const parsed = targetFb.instrument === "Drums"
+      ? null
+      : parseAsciiTab(pastedAscii, trackStringRows(targetFb.instrument, targetFb.tuningId));
     if (!parsed) {
       toast.error("Could not parse pasted text as ASCII tab (expected e.g. 'e |...|')");
       return;
@@ -1615,9 +1778,9 @@ export function TabStudioClient() {
       }
       setPastedAscii(text);
       const targetFb = activeFretboard;
-      const tuningOpts = targetFb.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
-      const fbTuning = tuningOpts.find((t) => t.id === targetFb.tuningId) || tuningOpts[0];
-      const parsed = parseAsciiTab(text, stringsFromTuning(fbTuning));
+      const parsed = targetFb.instrument === "Drums"
+        ? null
+        : parseAsciiTab(text, trackStringRows(targetFb.instrument, targetFb.tuningId));
       if (!parsed) {
         setIsAsciiPreviewOpen(true);
         toast.error("Clipboard text is not valid ASCII tab — review it below and import manually");
@@ -1735,7 +1898,9 @@ export function TabStudioClient() {
     setActiveAlphaTabPartitureId(null);
     setActivePartitureId(null);
     setActiveContentKind("score");
-    setVisualTabGrid(createEmptyVisualTabGrid(visualTabStepsPerBar * 2));
+    setFretboards([createDefaultFretboard(visualTabStepsPerBar * 2)]);
+    setActiveFretboardId("fretboard-1");
+    setColumnCount(visualTabStepsPerBar * 2);
     setVisualTabBarNames(["", ""]);
     setVisualTabGridEdited(false);
     setRenderedTabNotesSource(null);
@@ -1764,7 +1929,7 @@ export function TabStudioClient() {
 
     try {
       const title = compositionTitle.trim() || activeSongTitle;
-      const alphaTexSource = tabNotesToAlphaTex(tabNotesSource, title, {
+      const alphaTexSource = visualTabTracksToAlphaTex(visualScoreTracks, title, {
         bpm,
         timeSignature,
         barNames: visualTabBarNames,
@@ -1799,6 +1964,7 @@ export function TabStudioClient() {
     t,
     visualTabGridEdited,
     visualTabBarNames,
+    visualScoreTracks,
   ]);
 
   const renderAdvancedAlphaTex = useCallback(async () => {
@@ -2005,16 +2171,17 @@ export function TabStudioClient() {
     if (existingFb) {
       setActiveFretboardId(existingFb.id);
     } else {
-      const tuningOptions = selected.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
+      const tuningOptions = trackTuningOptions(selected.instrument);
       const tuning = tuningOptions.find((preset) => preset.id === selected.tuningId) ?? tuningOptions[0];
+      const tuningId = selected.instrument === "Drums" ? DRUM_TRACK_ID : tuning.id;
       const newFb: FretboardTrack = {
         id: `fretboard-track-${selected.index + 1}`,
         name: selected.name,
         instrument: selected.instrument,
-        tuningId: tuning.id,
+        tuningId,
         grid: reconcileTabGridRows(
           selected.grid,
-          stringsFromTuning(tuning).map((string) => string.label),
+          trackStringRows(selected.instrument, tuningId).map((string) => string.label),
           selected.grid[0]?.cells.length || 16,
         ),
       };
@@ -2102,9 +2269,9 @@ export function TabStudioClient() {
 
     const text = await file.text();
     const primaryFb = activeFretboard;
-    const tuningOpts = primaryFb.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
-    const fbTuning = tuningOpts.find((t) => t.id === primaryFb.tuningId) || tuningOpts[0];
-    const parsed = parseAsciiTab(text, stringsFromTuning(fbTuning));
+    const parsed = primaryFb.instrument === "Drums"
+      ? null
+      : parseAsciiTab(text, trackStringRows(primaryFb.instrument, primaryFb.tuningId));
     if (parsed) {
       setActiveContentKind("grid");
       setAlphaTabScore(null);
@@ -2354,8 +2521,8 @@ export function TabStudioClient() {
                     if (!isAdvancedAlphaTexOpen && !advancedAlphaTex.trim()) {
                       try {
                         setAdvancedAlphaTex(
-                          tabNotesToAlphaTex(
-                            tabNotesSource || DEFAULT_TAB_NOTES,
+                          visualTabTracksToAlphaTex(
+                            visualScoreTracks,
                             compositionTitle.trim() || activeSongTitle,
                             { bpm, timeSignature, barNames: visualTabBarNames },
                           ),
@@ -2415,6 +2582,144 @@ export function TabStudioClient() {
                 </button>
               </div>
             </div>
+            <div className="grid gap-3 lg:grid-cols-[12rem_minmax(0,1fr)]">
+              <aside className="rounded-2xl border border-[var(--color-border)] bg-black/10 p-2">
+                <div className="mb-2 flex items-center justify-between px-2 pt-1">
+                  <span className="eyebrow">{t("tab.scoreInstrumentTracks")}</span>
+                  <span className="text-[10px] text-[var(--color-sand-2)]">{fretboards.length}</span>
+                </div>
+                <div role="tablist" aria-orientation="vertical" aria-label={t("tab.scoreInstrumentTracks")} className="space-y-1">
+                  {fretboards.map((track, trackIndex) => {
+                    const selected = track.id === activeFretboardId;
+                    return (
+                      <div key={track.id} className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          role="tab"
+                          id={`instrument-tab-${track.id}`}
+                          aria-selected={selected}
+                          aria-controls="visual-instrument-editor"
+                          tabIndex={selected ? 0 : -1}
+                          className={`flex min-w-0 flex-1 items-center gap-2 rounded-xl px-2 py-2 text-left text-xs font-bold transition ${
+                            selected
+                              ? "text-black shadow-lg"
+                              : "text-[var(--color-sand-1)] hover:bg-white/5"
+                          }`}
+                          style={selected
+                            ? { backgroundColor: "var(--studio-project-accent, var(--color-mint))" }
+                            : undefined}
+                          onClick={() => setActiveFretboardId(track.id)}
+                          onKeyDown={(event) => {
+                            if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+                            event.preventDefault();
+                            const nextIndex = event.key === "Home"
+                              ? 0
+                              : event.key === "End"
+                                ? fretboards.length - 1
+                                : (trackIndex + (event.key === "ArrowDown" ? 1 : -1) + fretboards.length) % fretboards.length;
+                            const nextTrack = fretboards[nextIndex];
+                            if (!nextTrack) return;
+                            setActiveFretboardId(nextTrack.id);
+                            requestAnimationFrame(() =>
+                              document.getElementById(`instrument-tab-${nextTrack.id}`)?.focus(),
+                            );
+                          }}
+                        >
+                          {track.instrument === "Drums"
+                            ? <Drum className="h-4 w-4 shrink-0" />
+                            : <Guitar className="h-4 w-4 shrink-0" />}
+                          <span className="truncate">{track.name}</span>
+                        </button>
+                        {fretboards.length > 1 && (
+                          <button
+                            type="button"
+                            className="rounded-lg p-2 text-[var(--color-sand-2)] hover:bg-white/5 hover:text-red-300"
+                            onClick={() => removeFretboard(track.id)}
+                            aria-label={`${t("tab.scoreRemoveInstrument")} ${track.name}`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  className="glass-pill mt-2 w-full px-3 py-2 text-xs font-bold"
+                  onClick={addFretboard}
+                >
+                  <Plus className="mr-1 inline h-3.5 w-3.5" />
+                  {t("tab.scoreAddInstrument")}
+                </button>
+              </aside>
+              <div
+                id="visual-instrument-editor"
+                role="tabpanel"
+                aria-labelledby={`instrument-tab-${activeFretboard.id}`}
+                className="min-w-0 space-y-3"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="text-xs text-[var(--color-sand-2)]">
+                    {t("tab.scoreInstrument")}
+                    <select
+                      className="field ml-2 py-1 text-xs"
+                      value={activeFretboard.instrument}
+                      onChange={(event) =>
+                        changeFretboardInstrument(activeFretboard.id, event.target.value as InstrumentType)
+                      }
+                    >
+                      <option value="Steel">Steel Guitar</option>
+                      <option value="Nylon">Nylon Guitar</option>
+                      <option value="Overdrive">Overdrive Guitar</option>
+                      <option value="Bass">Bass</option>
+                      <option value="Drums">Drums</option>
+                    </select>
+                  </label>
+                  {tuningOptions.length > 0 && (
+                    <label className="text-xs text-[var(--color-sand-2)]">
+                      {t("tab.scoreTuning")}
+                      <select
+                        className="field ml-2 py-1 text-xs"
+                        value={activeFretboard.tuningId}
+                        onChange={(event) => changeFretboardTuning(activeFretboard.id, event.target.value)}
+                      >
+                        {tuningOptions.map((option) => (
+                          <option key={option.id} value={option.id}>{option.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <button
+                    type="button"
+                    className={`glass-pill px-3 py-2 text-xs font-bold ${
+                      previewTrackId === activeFretboard.id && isPlaying ? "glass-pill-active" : ""
+                    }`}
+                    aria-pressed={previewTrackId === activeFretboard.id && isPlaying}
+                    onClick={() => {
+                      if (isPlaying && previewTrackId === activeFretboard.id) {
+                        setIsPlaying(false);
+                        setPreviewTrackId(null);
+                        setPlayhead(-1);
+                      } else {
+                        setPlayhead(-1);
+                        setPreviewTrackId(activeFretboard.id);
+                        setIsPlaying(true);
+                      }
+                    }}
+                  >
+                    <Headphones className="mr-1 inline h-3.5 w-3.5" />
+                    {t("tab.scorePreviewInstrument")}
+                  </button>
+                  <button
+                    type="button"
+                    className="glass-pill px-3 py-2 text-xs font-bold"
+                    onClick={() => duplicateFretboard(activeFretboard.id)}
+                  >
+                    <Copy className="mr-1 inline h-3.5 w-3.5" />
+                    {t("tab.scoreDuplicateInstrument")}
+                  </button>
+                </div>
             <div className="visual-tab-staff-sheet">
               <table className="visual-tab-staff min-w-max">
                 <thead>
@@ -2492,12 +2797,12 @@ export function TabStudioClient() {
                 </thead>
                 <tbody>
                   {visualTabGrid.map((row, stringIndex) => (
-                    <tr key={VISUAL_TAB_STRINGS[stringIndex]} className="visual-tab-staff-row">
+                    <tr key={activeFretboard.grid[stringIndex]?.label ?? stringIndex} className="visual-tab-staff-row">
                       <th
                         scope="row"
                         className="visual-tab-staff-label border-r border-[var(--color-border)] font-mono text-sm font-bold text-[var(--color-studio-accent-text)]"
                       >
-                        {VISUAL_TAB_STRINGS[stringIndex]}
+                        {activeFretboard.grid[stringIndex]?.label}
                       </th>
                       {row.map((fret, stepIndex) => (
                         <td
@@ -2510,30 +2815,51 @@ export function TabStudioClient() {
                                 : ""
                           }`}
                         >
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            maxLength={2}
-                            value={fret}
-                            onChange={(event) => {
-                              const value = event.target.value;
-                              if (value !== "" && (!/^\d{1,2}$/.test(value) || Number(value) > 36)) return;
-                              setVisualTabGrid((current) =>
-                                current.map((currentRow, currentStringIndex) =>
-                                  currentStringIndex === stringIndex
-                                    ? currentRow.map((currentFret, currentStepIndex) =>
-                                        currentStepIndex === stepIndex ? value : currentFret,
-                                      )
-                                    : currentRow,
-                                ),
-                              );
-                              setVisualTabGridEdited(true);
-                            }}
-                            className={`visual-tab-fret ${
-                              fret ? "visual-tab-fret-filled" : ""
-                            }`}
-                            aria-label={`${t("tab.scoreFret")} · ${t("tab.scoreString")} ${stringIndex + 1} (${VISUAL_TAB_STRINGS[stringIndex]}) · ${t("tab.scoreBar")} ${Math.floor(stepIndex / visualTabStepsPerBar) + 1} · ${t("tab.scoreStep")} ${(stepIndex % visualTabStepsPerBar) + 1}`}
-                          />
+                          {instrument === "Drums" ? (
+                            <button
+                              type="button"
+                              className={`visual-tab-fret ${fret ? "visual-tab-fret-filled" : ""}`}
+                              aria-pressed={fret === "x"}
+                              aria-label={`${activeFretboard.grid[stringIndex]?.label} · ${t("tab.scoreBar")} ${Math.floor(stepIndex / visualTabStepsPerBar) + 1} · ${t("tab.scoreStep")} ${(stepIndex % visualTabStepsPerBar) + 1}`}
+                              onClick={() => {
+                                setVisualTabGrid((current) =>
+                                  current.map((currentRow, currentStringIndex) =>
+                                    currentStringIndex === stringIndex
+                                      ? currentRow.map((currentFret, currentStepIndex) =>
+                                          currentStepIndex === stepIndex ? (currentFret ? "" : "x") : currentFret,
+                                        )
+                                      : currentRow,
+                                  ),
+                                );
+                                setVisualTabGridEdited(true);
+                              }}
+                            >
+                              {fret ? "●" : ""}
+                            </button>
+                          ) : (
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={2}
+                              value={fret}
+                              onChange={(event) => {
+                                const value = event.target.value;
+                                if (value !== "" && (!/^\d{1,2}$/.test(value) || Number(value) > 36)) return;
+                                setVisualTabGrid((current) =>
+                                  current.map((currentRow, currentStringIndex) =>
+                                    currentStringIndex === stringIndex
+                                      ? currentRow.map((currentFret, currentStepIndex) =>
+                                          currentStepIndex === stepIndex ? value : currentFret,
+                                        )
+                                      : currentRow,
+                                  ),
+                                );
+                                setVisualTabGridEdited(true);
+                              }}
+                              className={`visual-tab-fret ${fret ? "visual-tab-fret-filled" : ""}`}
+                              aria-label={`${t("tab.scoreFret")} · ${t("tab.scoreString")} ${stringIndex + 1} (${activeFretboard.grid[stringIndex]?.label}) · ${t("tab.scoreBar")} ${Math.floor(stepIndex / visualTabStepsPerBar) + 1} · ${t("tab.scoreStep")} ${(stepIndex % visualTabStepsPerBar) + 1}`}
+                            />
+                          )}
                         </td>
                       ))}
                     </tr>
@@ -2545,6 +2871,8 @@ export function TabStudioClient() {
               {tabNotesNeedRender && (
                 <span role="status" className="text-xs text-[var(--color-studio-accent-text)]">{t("tab.scoreRenderPending")}</span>
               )}
+            </div>
+              </div>
             </div>
           </div>
         )}
@@ -2672,7 +3000,10 @@ export function TabStudioClient() {
               <Rewind className="h-4 w-4" />
             </button>
             <button
-              onClick={() => setIsPlaying((current) => !current)}
+              onClick={() => {
+                if (!isPlaying) setPreviewTrackId(null);
+                setIsPlaying((current) => !current);
+              }}
               className={`flex h-11 w-11 items-center justify-center rounded-full transition-all ${
                 isPlaying
                   ? "bg-red-500 text-white shadow-lg shadow-red-500/30"
@@ -2725,24 +3056,26 @@ export function TabStudioClient() {
               <option value="Nylon">Nylon Guitar</option>
               <option value="Overdrive">Overdrive Electric</option>
               <option value="Bass">Electric Bass</option>
+              <option value="Drums">Drums</option>
             </select>
           </div>
 
-          {/* Tuning Selector */}
-          <div className="field-group">
-            <span className="field-label">Tuning</span>
-            <select
-              value={tuningId}
-              onChange={(event) => changeTuning(event.target.value)}
-              className="field min-w-[170px] py-1.5 text-xs font-bold"
-            >
-              {tuningOptions.map((preset) => (
-                <option key={preset.id} value={preset.id}>
-                  {preset.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          {tuningOptions.length > 0 && (
+            <div className="field-group">
+              <span className="field-label">Tuning</span>
+              <select
+                value={tuningId}
+                onChange={(event) => changeTuning(event.target.value)}
+                className="field min-w-[170px] py-1.5 text-xs font-bold"
+              >
+                {tuningOptions.map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    {preset.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* BPM */}
           <div className="field-group">
@@ -3065,9 +3398,8 @@ export function TabStudioClient() {
             {/* Fretboard Staves */}
             <div className="space-y-4">
               {fretboards.map((fb) => {
-                const fbTuningOptions = fb.instrument === "Bass" ? BASS_TUNINGS : GUITAR_TUNINGS;
-                const fbTuning = fbTuningOptions.find((t) => t.id === fb.tuningId) || fbTuningOptions[0];
-                const fbStrings = stringsFromTuning(fbTuning);
+                const fbTuningOptions = trackTuningOptions(fb.instrument);
+                const fbStrings = trackStringRows(fb.instrument, fb.tuningId);
                 const isActive = fb.id === activeFretboardId;
 
                 return (
@@ -3109,19 +3441,22 @@ export function TabStudioClient() {
                           <option value="Nylon">Nylon Guitar</option>
                           <option value="Overdrive">Overdrive Electric</option>
                           <option value="Bass">Electric Bass</option>
+                          <option value="Drums">Drums</option>
                         </select>
-                        <select
-                          value={fb.tuningId}
-                          onChange={(e) => changeFretboardTuning(fb.id, e.target.value)}
-                          className="field py-1 text-xs font-bold"
-                          aria-label={`Tuning for ${fb.name}`}
-                        >
-                          {fbTuningOptions.map((preset) => (
-                            <option key={preset.id} value={preset.id}>
-                              {preset.name}
-                            </option>
-                          ))}
-                        </select>
+                        {fbTuningOptions.length > 0 && (
+                          <select
+                            value={fb.tuningId}
+                            onChange={(e) => changeFretboardTuning(fb.id, e.target.value)}
+                            className="field py-1 text-xs font-bold"
+                            aria-label={`Tuning for ${fb.name}`}
+                          >
+                            {fbTuningOptions.map((preset) => (
+                              <option key={preset.id} value={preset.id}>
+                                {preset.name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5">

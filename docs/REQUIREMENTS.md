@@ -348,7 +348,9 @@
   speed, master volume, metronome, count-in, triplet feel, seeking, selected-bar
   looping, beat/note audition, and MIDI activity; Parchment, slash/numbered
   notation, spacing, scroll and print controls; SoundFont and audio-output
-  selection; Guitar Pro, AlphaTex, MIDI, WAV, and full-score MusicXML export.
+  selection; Stretch and Fill-final-system are not exposed because they do not
+  provide consistent visible effects across layouts. Guitar Pro, AlphaTex, MIDI,
+  WAV, and full-score MusicXML export.
   Local backing-audio/video supports offset and bar-anchor sync. Per-user,
   per-score display, playback, mixer, and sync preferences persist without
   storing local media URLs. (2026-12-02)
@@ -443,6 +445,11 @@
 - FR-115 Drum sequencer grids expose pressed state and localized step labels,
   keep one cell in the tab order, and support arrow-key navigation. Playback
   timelines expose a labeled chord list without announcing every playhead tick.
+- FR-116 Studio Workspace Visual tab input uses a vertical instrument rail for
+  creating, selecting, duplicating, and removing multiple guitar, bass, and
+  drum tracks. Each track remains independently editable and can be previewed
+  alone; rendering produces one AlphaTab composition containing all tracks with
+  the correct tuning, MIDI instrument, or percussion staff. (2026-12-08)
 
 ## Non-functional requirements
 

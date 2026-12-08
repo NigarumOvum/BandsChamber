@@ -228,11 +228,17 @@ schema initializer clears legacy raw payloads.
   metronome/count-in/triplet feel, bar-range looping, beat/note audition, MIDI
   event display, output-device/SoundFont selection, and local backing-media
   sync offsets and anchors. Layout, Parchment, slash/numbered notation,
-  spacing/scroll/zoom/print controls are available. Exports include Guitar Pro,
+  spacing/scroll/zoom/print controls are available. Stretch and Fill-final-
+  system controls are omitted because they are layout-dependent and unreliable.
+  Exports include Guitar Pro,
   AlphaTex, MIDI, WAV, and full-score MusicXML. Score-derived ASCII includes
   duration and articulation details. Per-user, per-score display/playback/mixer
-  preferences are local and exclude media object URLs. Song partiture
-  persistence uses the AlphaTab score model; the latest score auto-loads with
+  preferences are local and exclude media object URLs. The Visual tab input uses
+  a multi-track vertical instrument
+  rail. Guitar, bass, and drum tracks can be added, duplicated, removed, edited,
+  and auditioned independently before one multi-track AlphaTex score is rendered.
+  Drum rows map to General MIDI percussion notes for AlphaTab, playback, and
+  MIDI export. Saved partitures use the AlphaTab score model; the latest score auto-loads with
   its song. `src/lib/music/alphatab-score.ts` validates and encodes scores;
   `src/lib/music/musicxml-export.ts` serializes full AlphaTab scores.
 - **Composition UX & Theory Bridge** (2026-11-28): Chord progressions can be sent

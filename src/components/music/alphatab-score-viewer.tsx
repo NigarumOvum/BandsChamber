@@ -137,8 +137,6 @@ export function AlphaTabScoreViewer({
   const [notation, setNotation] = useState({ tabs: true, standard: true, slash: false, numbered: false });
   const [scale, setScale] = useState(1);
   const [spacingRatio, setSpacingRatio] = useState(1.414);
-  const [stretchForce, setStretchForce] = useState(1);
-  const [lastSystemFillThreshold, setLastSystemFillThreshold] = useState(1);
   const [scrollMode, setScrollMode] = useState<ScrollMode>(ScrollMode.OffScreen);
   const [hideDynamics, setHideDynamics] = useState(false);
   const [showChordDiagrams, setShowChordDiagrams] = useState(true);
@@ -188,8 +186,6 @@ export function AlphaTabScoreViewer({
         layoutMode: preferences.layoutMode,
         scale: preferences.scale,
         spacingRatio: preferences.spacingRatio,
-        stretchForce: preferences.stretchForce,
-        lastSystemFillThreshold: preferences.lastSystemFillThreshold,
       },
       player: {
         enablePlayer: true,
@@ -226,8 +222,6 @@ export function AlphaTabScoreViewer({
       });
       setScale(preferences.scale);
       setSpacingRatio(preferences.spacingRatio);
-      setStretchForce(preferences.stretchForce);
-      setLastSystemFillThreshold(preferences.lastSystemFillThreshold);
       setScrollMode(preferences.scrollMode);
       setHideDynamics(preferences.hideDynamics);
       setShowChordDiagrams(preferences.showChordDiagrams);
@@ -371,8 +365,6 @@ export function AlphaTabScoreViewer({
         numbered: notation.numbered,
         scale,
         spacingRatio,
-        stretchForce,
-        lastSystemFillThreshold,
         masterVolume,
         playbackSpeed,
         metronome,
@@ -394,7 +386,6 @@ export function AlphaTabScoreViewer({
     endBar,
     hideDynamics,
     isLooping,
-    lastSystemFillThreshold,
     layoutMode,
     masterVolume,
     mediaOffset,
@@ -409,7 +400,6 @@ export function AlphaTabScoreViewer({
     showChordDiagrams,
     spacingRatio,
     startBar,
-    stretchForce,
     syncPoints,
     trackMixes,
     tracks,
@@ -613,8 +603,6 @@ export function AlphaTabScoreViewer({
     layoutMode?: LayoutMode;
     scale?: number;
     spacingRatio?: number;
-    stretchForce?: number;
-    lastSystemFillThreshold?: number;
   }) {
     const api = apiRef.current;
     if (!api) return;
@@ -629,14 +617,6 @@ export function AlphaTabScoreViewer({
     if (next.spacingRatio !== undefined) {
       setSpacingRatio(next.spacingRatio);
       api.settings.display.spacingRatio = next.spacingRatio;
-    }
-    if (next.stretchForce !== undefined) {
-      setStretchForce(next.stretchForce);
-      api.settings.display.stretchForce = next.stretchForce;
-    }
-    if (next.lastSystemFillThreshold !== undefined) {
-      setLastSystemFillThreshold(next.lastSystemFillThreshold);
-      api.settings.display.lastSystemFillThreshold = next.lastSystemFillThreshold;
     }
     api.render();
   }
@@ -928,6 +908,7 @@ export function AlphaTabScoreViewer({
                 min={0}
                 max={Math.max(totalTicks, 1)}
                 value={Math.min(position.tick, totalTicks)}
+                aria-label={t("tab.scoreSeek")}
                 onChange={(event) => {
                   const api = apiRef.current;
                   if (api?.player) {
@@ -952,6 +933,7 @@ export function AlphaTabScoreViewer({
                 max={1.5}
                 step={0.05}
                 value={playbackSpeed}
+                aria-label={t("tab.scoreSpeed")}
                 onChange={(event) => {
                   const speed = Number(event.target.value);
                   setPlaybackSpeed(speed);
@@ -970,6 +952,7 @@ export function AlphaTabScoreViewer({
                 max={3}
                 step={0.05}
                 value={masterVolume}
+                aria-label={t("tab.scoreMasterVolume")}
                 onChange={(event) => {
                   const volume = Number(event.target.value);
                   setMasterVolume(volume);
@@ -1116,20 +1099,9 @@ export function AlphaTabScoreViewer({
             <label className="flex items-center gap-2">
               {t("tab.scoreSpacing")}
               <input type="range" min={1.2} max={2} step={0.05} value={spacingRatio}
-                onChange={(event) => updateRenderSettings({ spacingRatio: Number(event.target.value) })} />
+                onChange={(event) => updateRenderSettings({ spacingRatio: Number(event.target.value) })}
+                aria-label={t("tab.scoreSpacing")} />
               {spacingRatio.toFixed(2)}
-            </label>
-            <label className="flex items-center gap-2">
-              {t("tab.scoreStretch")}
-              <input type="range" min={0.1} max={2} step={0.05} value={stretchForce}
-                onChange={(event) => updateRenderSettings({ stretchForce: Number(event.target.value) })} />
-              {stretchForce.toFixed(2)}
-            </label>
-            <label className="flex items-center gap-2">
-              {t("tab.scoreLastFill")}
-              <input type="range" min={0} max={1} step={0.05} value={lastSystemFillThreshold}
-                onChange={(event) => updateRenderSettings({ lastSystemFillThreshold: Number(event.target.value) })} />
-              {Math.round((1 - lastSystemFillThreshold) * 100)}%
             </label>
             <label className="flex items-center gap-2">
               {t("tab.scoreScrollMode")}
@@ -1374,6 +1346,8 @@ export function AlphaTabScoreViewer({
 
       <div
         ref={hostRef}
+        role="region"
+        tabIndex={0}
         aria-label={`${t("tab.scoreViewer")}: ${fileName}`}
         className="max-h-[70vh] overflow-auto rounded-xl bg-white p-3 text-black"
       />

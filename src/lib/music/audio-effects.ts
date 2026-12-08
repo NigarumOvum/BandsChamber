@@ -208,10 +208,10 @@ export function buildEffectsChain(
   // 2. Distortion
   if (effects.distortion?.enabled) {
     const waveshaper = context.createWaveShaper();
-    (waveshaper as any).curve = createDistortionCurve(
+    waveshaper.curve = createDistortionCurve(
       effects.distortion.amount,
       effects.distortion.type
-    );
+    ) as Float32Array<ArrayBuffer>;
     waveshaper.oversample = "4x";
 
     // Wet/dry mix

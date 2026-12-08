@@ -132,6 +132,7 @@ export function PracticeMode() {
   }, [currentChallenge, userAnswer]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     generateChallenge();
   }, [mode, generateChallenge]);
 
@@ -302,7 +303,7 @@ export function PracticeMode() {
         {/* Help text */}
         <div className="text-[10px] text-[var(--color-sand-2)] space-y-1">
           <p>• Press Enter to play the sound or check your answer</p>
-          <p>• Type the scale or chord name (e.g., "Major", "Minor", "Dorian")</p>
+          <p>• Type the scale or chord name (e.g., &ldquo;Major&rdquo;, &ldquo;Minor&rdquo;, &ldquo;Dorian&rdquo;)</p>
           <p>• Build your streak for a better score!</p>
         </div>
       </div>

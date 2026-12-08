@@ -65,6 +65,7 @@ export function SongComments({ songId, songTitle, isOpen, onClose }: SongComment
     if (isOpen) {
       const allComments = getComments(userId);
       const songComments = allComments.filter((c) => c.songId === songId);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setComments(songComments);
 
       // Load saved author name
