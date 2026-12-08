@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "predev": "node scripts/copy-alphatab-assets.mjs",
     "dev": "next dev --webpack",
+    "prebuild": "node scripts/copy-alphatab-assets.mjs",
     "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
