@@ -135,10 +135,11 @@ Pro $9.99 mo / Lifetime $149), `membership_subscriptions`
   2.5.5 touch target minimums. Global CSS includes safe area insets for
   notched devices, reduced motion support, and high contrast mode support.
 - **Visual system**: Barlow Condensed display typography, Source Sans 3 body
-  typography, and IBM Plex Mono data typography complement the warm studio
-  palette. The diagonal glass shine sweep is removed. When Production Studio
-  is filtered to a band, valid hex band colors replace its brass/copper accent
-  tokens for that workspace.
+  typography, and IBM Plex Mono data typography complement a cool sky-blue and
+  cyan accent palette over glassy neutral surfaces. The diagonal glass shine
+  sweep is removed. In band-filtered Production Studio, valid hex band colors
+  replace the workspace's default accent tokens for non-text accents; text
+  stays on the default theme palette.
 - **Motion & page transitions** (2026-11-22): `PageTransition`
   (`src/components/page-transition.tsx`) wraps AppShell content and replays a
   CSS `page-enter` fade/lift only when `usePathname()` changes — query-string
@@ -188,9 +189,10 @@ Pro $9.99 mo / Lifetime $149), `membership_subscriptions`
   to AlphaTex and rendered as tablature in
   AlphaTab. New tab titles and `.atex` filenames default to the selected song;
   imports of Guitar Pro, MusicXML, Capella, and alphaTex files up to 5 MB are
-  also supported. New compositions use a six-string visual fretboard grid with
-  16th-note steps grouped by bar, beat, and subdivision, with automatic
-  debounced score rendering; advanced AlphaTex
+  also supported. New compositions use a six-line tablature staff with
+  standard-tuning string labels and directly editable fret numbers. The staff
+  maps 16th-note positions to bars, beats, and subdivisions and updates the
+  AlphaTab score automatically; advanced AlphaTex
   source also validates and re-renders automatically, reports source locations,
   and inserts snippets at the caret. Toolbar actions appear in this order:
   Preview ASCII, Import score, Export, Save, New tab. Saving replaces the song's

@@ -352,8 +352,9 @@
   Local backing-audio/video supports offset and bar-anchor sync. Per-user,
   per-score display, playback, mixer, and sync preferences persist without
   storing local media URLs. (2026-12-02)
-- FR-098 AlphaTab tab composition provides a six-string visual fretboard grid
-  with 16th-note steps, chord entry, and add/remove-bar controls. Edits and
+- FR-098 AlphaTab tab composition provides a six-line tablature staff with
+  standard-tuning string labels, directly editable fret numbers, 16th-note
+  positions, chord entry, and add/remove-bar controls. Edits and
   title changes automatically re-render the score; advanced AlphaTex source
   changes validate and re-render automatically, and invalid source diagnostics
   prevent saving stale content. A song has one saved AlphaTab score; saving
@@ -399,9 +400,20 @@
   saves; Exit without saving discards the pending edits. Studio tab pinning is
   removed.
 - FR-107 When a band is selected in Production Studio, valid hex band colors
-  provide the workspace's brass/copper accent for buttons and UI highlights.
+  replace the theme accents for non-text UI highlights in its workspace. Text
+  retains the default theme palette.
   Site typography uses Barlow Condensed, Source Sans 3, and IBM Plex Mono;
   the diagonal white glass-shine sweep is absent.
+- FR-108 The global control and highlight palette uses sky blue and cyan in
+  both light and dark themes. Production Studio band colors override non-text
+  accents only; text remains on the default theme palette.
+- FR-109 Visual Tab Input presents editable fret numbers on six string lines,
+  with measure, beat, and subdivision guides. Edits continue converting to
+  AlphaTex and updating the rendered AlphaTab score automatically.
+- FR-110 Production Studio never uses a selected band's custom color for text.
+  Band-colored text accents use the default theme text color while preserving
+  band colors for non-text accents; primary actions retain readable theme text
+  on neutral surfaces with the band color as an outline.
 
 ## Non-functional requirements
 

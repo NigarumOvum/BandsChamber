@@ -234,8 +234,8 @@ export function ProductionStudioModal({
                     <span className="eyebrow text-[0.62rem]">Studio Workspace</span>
                     {activeProject && (
                       <span
-                        className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold text-white shadow-xs"
-                        style={{ backgroundColor: activeProject.color || "#f59e0b" }}
+                        className="inline-flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-0.5 text-[10px] font-bold text-[var(--color-foreground)] shadow-xs"
+                        style={{ borderColor: activeProject.color || undefined }}
                       >
                         <Layers className="h-3 w-3" />
                         {activeProject.name}
@@ -257,13 +257,13 @@ export function ProductionStudioModal({
                     </select>
 
                     {activeSong?.bpm && (
-                      <span className="glass-pill px-2.5 py-0.5 text-[11px] font-bold text-[var(--color-brass)]">
+                      <span className="glass-pill px-2.5 py-0.5 text-[11px] font-bold text-[var(--color-studio-accent-text)]">
                         {activeSong.bpm} BPM
                       </span>
                     )}
 
                     {activeSong?.musical_key && (
-                      <span className="glass-pill px-2.5 py-0.5 text-[11px] font-bold text-[var(--color-copper)]">
+                      <span className="glass-pill px-2.5 py-0.5 text-[11px] font-bold text-[var(--color-studio-accent-text)]">
                         {activeSong.musical_key}
                       </span>
                     )}
@@ -300,13 +300,13 @@ export function ProductionStudioModal({
                         isActive
                           ? "bg-[var(--color-surface-strong)] text-[var(--color-foreground)] shadow-md border border-[var(--color-border)]"
                           : isSecondaryActive
-                          ? "bg-[var(--color-copper)]/10 text-[var(--color-copper)] border border-[var(--color-copper)]/30"
+                          ? "bg-[var(--color-copper)]/10 text-[var(--color-studio-accent-text)] border border-[var(--color-copper)]/30"
                           : "text-[var(--color-sand-2)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-surface)]/60"
                       }`}
                     >
                       <Icon
                         className={`h-4 w-4 ${
-                          isActive ? "text-[var(--color-brass)]" : isSecondaryActive ? "text-[var(--color-copper)]" : "text-[var(--color-sand-2)]"
+                          isActive ? "text-[var(--color-studio-accent-text)]" : isSecondaryActive ? "text-[var(--color-studio-accent-text)]" : "text-[var(--color-sand-2)]"
                         }`}
                       />
                       <span>{label}</span>
@@ -330,7 +330,7 @@ export function ProductionStudioModal({
                   title={isSplitView ? "Exit Split View (⌘\\)" : "Split View (⌘\\)"}
                   className={`flex h-8 w-8 items-center justify-center rounded-xl border transition ${
                     isSplitView
-                      ? "border-[var(--color-brass)] bg-[var(--color-brass)]/10 text-[var(--color-brass)]"
+                      ? "border-[var(--color-brass)] bg-[var(--color-brass)]/10 text-[var(--color-studio-accent-text)]"
                       : "border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-sand-2)] hover:text-[var(--color-foreground)]"
                   }`}
                 >

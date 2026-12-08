@@ -580,7 +580,7 @@ export function LyricsLibraryClient({ showLibrary = true }: { showLibrary?: bool
                         if (!line.trim()) return <div key={idx} className="h-2" />;
                         return (
                           <div key={idx} className="flex items-center gap-2 text-xs font-mono">
-                            <span className="w-6 shrink-0 rounded bg-white/10 px-1 py-0.5 text-center text-[10px] font-bold text-[var(--color-brass)]">
+                            <span className="w-6 shrink-0 rounded bg-white/10 px-1 py-0.5 text-center text-[10px] font-bold text-[var(--color-studio-accent-text)]">
                               {count}
                             </span>
                             <span className="truncate text-[var(--color-sand-1)]">{line}</span>

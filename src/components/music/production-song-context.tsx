@@ -101,7 +101,7 @@ export function ProductionSongPicker() {
 
   return (
     <GlassSurface className="glass-card-soft glass-shine animate-fade-up flex flex-wrap items-center gap-3 rounded-[1.25rem] px-4 py-3">
-      <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-brass)]">Active song</span>
+      <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-studio-accent-text)]">Active song</span>
       <select
         className="field min-w-[220px] flex-1"
         value={selectedSongId}

@@ -2296,14 +2296,14 @@ export function TabStudioClient() {
                 </button>
               </div>
             </div>
-            <div className="overflow-x-auto rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-soft)] p-3">
-              <table className="min-w-max border-separate border-spacing-0">
+            <div className="visual-tab-staff-sheet">
+              <table className="visual-tab-staff min-w-max">
                 <thead>
                   <tr>
                     <th
                       scope="col"
                       rowSpan={3}
-                      className="sticky left-0 z-10 min-w-20 border-b border-[var(--color-stroke)] bg-[var(--color-modal-surface)] px-3 text-left text-[10px] font-bold uppercase tracking-wider text-[var(--color-sand-2)]"
+                      className="visual-tab-staff-label border-r border-[var(--color-border)] px-2 text-[9px] font-black uppercase tracking-wider text-[var(--color-sand-2)]"
                     >
                       {t("tab.scoreString")}
                     </th>
@@ -2315,7 +2315,7 @@ export function TabStudioClient() {
                           VISUAL_TAB_STEPS_PER_BAR,
                           visualTabStepCount - barIndex * VISUAL_TAB_STEPS_PER_BAR,
                         )}
-                        className="border-b border-l border-[var(--color-brass)]/60 px-2 pb-1 text-left text-[10px] font-black uppercase tracking-widest text-[var(--color-brass)]"
+                        className="visual-tab-measure-heading text-[10px] font-black uppercase tracking-widest text-[var(--color-studio-accent-text)]"
                       >
                         {t("tab.scoreBar")} {barIndex + 1}
                       </th>
@@ -2327,11 +2327,12 @@ export function TabStudioClient() {
                         key={beatIndex}
                         scope="col"
                         colSpan={Math.min(4, visualTabStepCount - beatIndex * 4)}
-                        className={`border-b border-[var(--color-stroke)] px-1 py-1 text-center text-[10px] font-bold text-[var(--color-sand-2)] ${
-                          beatIndex % 4 === 0 ? "border-l border-[var(--color-border)]" : ""
+                        aria-label={`${t("tab.scoreBeat")} ${(beatIndex % 4) + 1}`}
+                        className={`visual-tab-beat-heading text-[10px] font-bold text-[var(--color-sand-2)] ${
+                          beatIndex % 4 === 0 ? "border-l-2 border-[var(--color-border)]" : ""
                         }`}
                       >
-                        {t("tab.scoreBeat")} {(beatIndex % 4) + 1}
+                        {(beatIndex % 4) + 1}
                       </th>
                     ))}
                   </tr>
@@ -2340,9 +2341,9 @@ export function TabStudioClient() {
                       <th
                         key={stepIndex}
                         scope="col"
-                        className={`w-10 border-b border-[var(--color-stroke)] pb-2 text-center font-mono text-[9px] ${
+                        className={`w-11 border-b border-[var(--color-stroke)] pb-2 text-center font-mono text-[9px] ${
                           stepIndex % 4 === 0
-                            ? "border-l border-[var(--color-border)] font-bold text-[var(--color-mint)]"
+                            ? "border-l border-[var(--color-border)] font-bold text-[var(--color-studio-accent-text)]"
                             : "text-[var(--color-sand-2)]"
                         }`}
                       >
@@ -2353,30 +2354,28 @@ export function TabStudioClient() {
                 </thead>
                 <tbody>
                   {visualTabGrid.map((row, stringIndex) => (
-                    <tr key={VISUAL_TAB_STRINGS[stringIndex]} className="group">
+                    <tr key={VISUAL_TAB_STRINGS[stringIndex]} className="visual-tab-staff-row">
                       <th
                         scope="row"
-                        className="sticky left-0 z-10 border-b border-[var(--color-stroke)] bg-[var(--color-modal-surface)] px-3 py-1 text-left font-mono text-xs font-bold text-[var(--color-mint)]"
+                        className="visual-tab-staff-label border-r border-[var(--color-border)] font-mono text-sm font-bold text-[var(--color-studio-accent-text)]"
                       >
-                        {stringIndex + 1} · {VISUAL_TAB_STRINGS[stringIndex]}
+                        {VISUAL_TAB_STRINGS[stringIndex]}
                       </th>
                       {row.map((fret, stepIndex) => (
                         <td
                           key={stepIndex}
-                          className={`border-b border-[var(--color-stroke)] px-0.5 py-1 ${
+                          className={`${
                             stepIndex % VISUAL_TAB_STEPS_PER_BAR === 0
-                              ? "border-l border-[var(--color-brass)]/60"
+                              ? "visual-tab-measure-start"
                               : stepIndex % 4 === 0
-                                ? "border-l border-[var(--color-border)]"
+                                ? "visual-tab-beat-start"
                                 : ""
                           }`}
                         >
                           <input
-                            type="number"
-                            min={0}
-                            max={36}
-                            step={1}
+                            type="text"
                             inputMode="numeric"
+                            maxLength={2}
                             value={fret}
                             onChange={(event) => {
                               const value = event.target.value;
@@ -2392,9 +2391,8 @@ export function TabStudioClient() {
                               );
                               setVisualTabGridEdited(true);
                             }}
-                            placeholder="·"
-                            className={`field h-9 w-10 px-1 text-center font-mono text-xs font-bold transition focus:border-[var(--color-mint)] focus:bg-[var(--color-mint)]/10 ${
-                              fret ? "border-[var(--color-mint)]/30 text-[var(--color-mint)]" : "text-[var(--color-foreground)]"
+                            className={`visual-tab-fret ${
+                              fret ? "visual-tab-fret-filled" : ""
                             }`}
                             aria-label={`${t("tab.scoreFret")} · ${t("tab.scoreString")} ${stringIndex + 1} (${VISUAL_TAB_STRINGS[stringIndex]}) · ${t("tab.scoreBar")} ${Math.floor(stepIndex / VISUAL_TAB_STEPS_PER_BAR) + 1} · ${t("tab.scoreStep")} ${(stepIndex % VISUAL_TAB_STEPS_PER_BAR) + 1}`}
                           />
@@ -2407,7 +2405,7 @@ export function TabStudioClient() {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {tabNotesNeedRender && (
-                <span role="status" className="text-xs text-[var(--color-brass)]">{t("tab.scoreRenderPending")}</span>
+                <span role="status" className="text-xs text-[var(--color-studio-accent-text)]">{t("tab.scoreRenderPending")}</span>
               )}
             </div>
           </div>
@@ -2484,7 +2482,7 @@ export function TabStudioClient() {
                 {t("tab.scoreVisualInput")}
               </button>
               {advancedAlphaTexNeedsRender && (
-                <span role="status" className="text-xs text-[var(--color-brass)]">{t("tab.scoreRenderPending")}</span>
+                <span role="status" className="text-xs text-[var(--color-studio-accent-text)]">{t("tab.scoreRenderPending")}</span>
               )}
             </div>
             {alphaTexDiagnostics.length > 0 && (
@@ -2884,7 +2882,7 @@ export function TabStudioClient() {
               {Array.from({ length: barCount }, (_, barIdx) => (
                 <div
                   key={barIdx}
-                  className="border-l border-[var(--color-brass)]/40 px-2 py-1 text-[9px] font-black uppercase tracking-widest text-[var(--color-brass)]"
+                  className="border-l border-[var(--color-brass)]/40 px-2 py-1 text-[9px] font-black uppercase tracking-widest text-[var(--color-studio-accent-text)]"
                   style={{ width: `${Math.min(measureSteps, gridStepCount - barIdx * measureSteps) * stepWidth}px` }}
                 >
                   Bar {barIdx + 1}
@@ -3095,7 +3093,7 @@ export function TabStudioClient() {
                             className="flex h-9 items-center justify-center gap-1 text-xs font-black text-[var(--color-sand-1)]"
                           >
                             {stringRef.label}
-                            <span className="rounded bg-white/10 px-1 py-px font-mono text-[9px] font-bold text-[var(--color-brass)]">
+                            <span className="rounded bg-white/10 px-1 py-px font-mono text-[9px] font-bold text-[var(--color-studio-accent-text)]">
                               {stringRef.note}
                             </span>
                           </span>

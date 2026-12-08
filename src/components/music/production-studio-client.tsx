@@ -74,16 +74,6 @@ function getSafeBandColor(color: string | null | undefined) {
   return normalized && /^#[\da-f]{6}$/i.test(normalized) ? normalized : null;
 }
 
-function getBandTextColor(color: string) {
-  const channels = color.slice(1).match(/.{2}/g)?.map((channel) => parseInt(channel, 16) / 255);
-  if (!channels || channels.length !== 3) return "white";
-  const [red, green, blue] = channels.map((channel) =>
-    channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
-  );
-  const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-  return luminance > 0.179 ? "#111111" : "#ffffff";
-}
-
 const GENRE_PRESETS = ["Rock", "Metal", "Pop", "Electronic", "Jazz", "Hip Hop", "Acoustic", "Indie", "Classical"];
 const KEY_PRESETS = ["C Major", "A Minor", "G Major", "E Minor", "D Major", "B Minor", "F Major", "D Minor", "F# Minor"];
 const EMOTION_PRESETS = ["Happy", "Sad", "Energetic", "Calm", "Aggressive", "Peaceful", "Romantic", "Melancholic", "Hopeful"];
@@ -694,21 +684,21 @@ function ProductionStudioDashboard({
   const projectButtonStyle = useMemo(() => {
     if (activeAccentColor) {
       return {
-        from: activeAccentColor,
-        to: activeAccentColor,
-        textColor: getBandTextColor(activeAccentColor),
+        background: "var(--color-surface-strong)",
+        border: `1px solid ${activeAccentColor}`,
+        color: "var(--color-foreground)",
       };
     }
     return {
-      from: 'var(--color-brass)',
-      to: 'var(--color-gold)',
-      textColor: 'black'
+      background: "linear-gradient(to right, var(--color-brass), var(--color-gold))",
+      color: "black",
     };
   }, [activeAccentColor]);
   const studioStyle = activeAccentColor
     ? ({
         "--color-brass": activeAccentColor,
         "--color-copper": activeAccentColor,
+        "--color-studio-accent-text": "var(--color-foreground)",
       } as CSSProperties)
     : undefined;
 
@@ -934,7 +924,7 @@ function ProductionStudioDashboard({
                   <h2 className="truncate text-sm font-bold tracking-tight text-[var(--color-foreground)] sm:text-base">
                     {t("studio.bands")}
                   </h2>
-                  <span className="glass-pill shrink-0 px-2.5 py-0.5 text-[11px] font-bold text-[var(--color-brass)]">
+                  <span className="glass-pill shrink-0 px-2.5 py-0.5 text-[11px] font-bold text-[var(--color-studio-accent-text)]">
                     {projects.length} Bands
                   </span>
                 </div>
@@ -1028,10 +1018,7 @@ function ProductionStudioDashboard({
                 setIsBandModalOpen(true);
               }}
               className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[var(--color-brass)] to-[var(--color-gold)] px-3.5 py-1.5 text-xs font-bold text-black shadow-sm transition hover:brightness-110 active:scale-95"
-              style={{
-                background: `linear-gradient(to right, ${projectButtonStyle.from}, ${projectButtonStyle.to})`,
-                color: projectButtonStyle.textColor
-              }}
+              style={projectButtonStyle}
             >
               <Plus className="h-3.5 w-3.5" />
               <span>{t("studio.newBand")}</span>
@@ -1043,20 +1030,17 @@ function ProductionStudioDashboard({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-soft)] p-4">
               <div className="flex items-center gap-3">
                 <div
-                  className="flex h-12 w-12 items-center justify-center rounded-2xl text-xl text-white shadow-sm"
-                  style={{ backgroundColor: activeAccentColor || "#f59e0b" }}
+                  className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-soft)] text-xl text-[var(--color-foreground)] shadow-sm"
+                  style={{ borderColor: activeAccentColor || undefined }}
                 >
                   {activeProject.name.charAt(0).toUpperCase()}
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h3
-                      className="text-sm font-bold"
-                      style={{ color: activeAccentColor || undefined }}
-                    >
+                    <h3 className="text-sm font-bold">
                       {activeProject.name}
                     </h3>
-                    <span className="glass-pill px-2 py-0.5 text-[10px] text-[var(--color-brass)]">
+                    <span className="glass-pill px-2 py-0.5 text-[10px] text-[var(--color-studio-accent-text)]">
                       {activeProject.memberCount} Members
                     </span>
                   </div>
@@ -1175,7 +1159,7 @@ function ProductionStudioDashboard({
                 title={`Switch to ${viewMode === "grid" ? "Kanban" : viewMode === "kanban" ? "Compact" : "Grid"} view`}
                 className={`flex h-7 w-7 items-center justify-center rounded-lg border transition ${
                   viewMode !== "grid"
-                    ? "border-[var(--color-brass)] bg-[var(--color-brass)]/10 text-[var(--color-brass)]"
+                    ? "border-[var(--color-brass)] bg-[var(--color-brass)]/10 text-[var(--color-studio-accent-text)]"
                     : "border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-sand-2)] hover:text-[var(--color-foreground)]"
                 }`}
               >
@@ -1193,7 +1177,7 @@ function ProductionStudioDashboard({
                 onClick={() => setShowAdvancedFilters(true)}
                 className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
                   showAdvancedFilters
-                    ? "border-[var(--color-copper)] bg-[var(--color-copper)]/10 text-[var(--color-copper)]"
+                    ? "border-[var(--color-copper)] bg-[var(--color-copper)]/10 text-[var(--color-studio-accent-text)]"
                     : "border-[var(--color-border)] bg-[var(--color-surface-soft)] text-[var(--color-sand-2)] hover:text-[var(--color-foreground)]"
                 }`}
                 aria-haspopup="dialog"
@@ -1214,10 +1198,7 @@ function ProductionStudioDashboard({
               setIsNewSongModalOpen(true);
             }}
             className="flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[var(--color-brass)] to-[var(--color-gold)] px-5 py-2.5 text-xs font-bold text-black shadow-md transition hover:brightness-110 active:scale-95"
-            style={{
-              background: `linear-gradient(to right, ${projectButtonStyle.from}, ${projectButtonStyle.to})`,
-              color: projectButtonStyle.textColor,
-            }}
+            style={projectButtonStyle}
           >
             <Plus className="h-4 w-4" />
             <span>New Song</span>
@@ -1358,7 +1339,7 @@ function ProductionStudioDashboard({
                       setShowAdvancedFilters(false);
                       setShowPresetModal(true);
                     }}
-                    className="flex items-center gap-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--color-sand-2)] transition hover:border-[var(--color-brass)]/50 hover:text-[var(--color-brass)]"
+                    className="flex items-center gap-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--color-sand-2)] transition hover:border-[var(--color-brass)]/50 hover:text-[var(--color-studio-accent-text)]"
                   >
                     <Bookmark className="h-3.5 w-3.5" />
                     Save Preset
@@ -1371,7 +1352,7 @@ function ProductionStudioDashboard({
                         handleLoadPreset(preset);
                         setShowAdvancedFilters(false);
                       }}
-                      className="flex items-center gap-1 rounded-lg bg-[var(--color-surface)] px-2.5 py-1.5 text-[10px] font-semibold text-[var(--color-foreground)] transition hover:bg-[var(--color-brass)]/10 hover:text-[var(--color-brass)]"
+                      className="flex items-center gap-1 rounded-lg bg-[var(--color-surface)] px-2.5 py-1.5 text-[10px] font-semibold text-[var(--color-foreground)] transition hover:bg-[var(--color-brass)]/10 hover:text-[var(--color-studio-accent-text)]"
                     >
                       <BookmarkCheck className="h-3 w-3" />
                       {preset.name}
@@ -1455,7 +1436,6 @@ function ProductionStudioDashboard({
                   title={song.title}
                   subtitle={[song.genre, song.emotion].filter(Boolean).join(" / ") || "Unclassified song"}
                   eyebrow={songProject ? songProject.name : "Solo track"}
-                  eyebrowColor={songProject?.color || undefined}
                   icon={
                     <div
                       className="flex h-8 w-8 items-center justify-center rounded-xl text-lg shadow-sm text-white"
@@ -1466,8 +1446,8 @@ function ProductionStudioDashboard({
                   }
                   badge={
                     <div className="flex items-center gap-1.5">
-                      {song.musical_key && <span className="glass-pill px-2 py-0.5 text-[10px] font-bold text-[var(--color-copper)]">{song.musical_key}</span>}
-                      {song.bpm && <span className="glass-pill px-2 py-0.5 text-[10px] font-bold text-[var(--color-brass)]">{song.bpm} BPM</span>}
+                      {song.musical_key && <span className="glass-pill px-2 py-0.5 text-[10px] font-bold text-[var(--color-studio-accent-text)]">{song.musical_key}</span>}
+                      {song.bpm && <span className="glass-pill px-2 py-0.5 text-[10px] font-bold text-[var(--color-studio-accent-text)]">{song.bpm} BPM</span>}
                     </div>
                   }
                   headerActions={
@@ -1652,7 +1632,6 @@ function ProductionStudioDashboard({
                 />
                 <h3
                   className="text-sm font-bold"
-                  style={{ color: (column as any).color || undefined }}
                 >
                   {column.name}
                 </h3>
@@ -1684,10 +1663,10 @@ function ProductionStudioDashboard({
                     </div>
                     <div className="mt-2 flex items-center gap-2">
                       {song.musical_key && (
-                        <span className="glass-pill px-2 py-0.5 text-[9px] font-bold text-[var(--color-copper)]">{song.musical_key}</span>
+                        <span className="glass-pill px-2 py-0.5 text-[9px] font-bold text-[var(--color-studio-accent-text)]">{song.musical_key}</span>
                       )}
                       {song.bpm && (
-                        <span className="glass-pill px-2 py-0.5 text-[9px] font-bold text-[var(--color-brass)]">{song.bpm} BPM</span>
+                        <span className="glass-pill px-2 py-0.5 text-[9px] font-bold text-[var(--color-studio-accent-text)]">{song.bpm} BPM</span>
                       )}
                     </div>
                   </motion.div>
@@ -1728,15 +1707,15 @@ function ProductionStudioDashboard({
                   <h4 className="text-xs font-bold text-[var(--color-foreground)] truncate">{song.title}</h4>
                   <p className="text-[10px] text-[var(--color-sand-2)]">
                     {song.genre || "Unclassified"} • {songProject ? (
-                      <span style={{ color: songProject.color || undefined }}>{songProject.name}</span>
+                      <span>{songProject.name}</span>
                     ) : (
                       "Solo"
                     )}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  {song.musical_key && <span className="glass-pill px-2 py-0.5 text-[9px] font-bold text-[var(--color-copper)]">{song.musical_key}</span>}
-                  {song.bpm && <span className="glass-pill px-2 py-0.5 text-[9px] font-bold text-[var(--color-brass)]">{song.bpm}</span>}
+                  {song.musical_key && <span className="glass-pill px-2 py-0.5 text-[9px] font-bold text-[var(--color-studio-accent-text)]">{song.musical_key}</span>}
+                  {song.bpm && <span className="glass-pill px-2 py-0.5 text-[9px] font-bold text-[var(--color-studio-accent-text)]">{song.bpm}</span>}
                 </div>
               </motion.div>
             );
@@ -1815,7 +1794,7 @@ function ProductionStudioDashboard({
                     &quot;{moveSongTarget.title}&quot;
                   </span>{" "}
                   from{" "}
-                  <span className="font-semibold text-[var(--color-brass)]">
+                  <span className="font-semibold text-[var(--color-studio-accent-text)]">
                     {moveSongTarget.project_slug
                       ? (projects.find((p) => p.slug === moveSongTarget.project_slug)?.name ?? moveSongTarget.project_slug)
                       : "Solo (No Band)"}
@@ -1850,10 +1829,7 @@ function ProductionStudioDashboard({
                     type="submit"
                     disabled={movingSong || moveSongSlug === (moveSongTarget.project_slug ?? "")}
                     className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[var(--color-brass)] to-[var(--color-gold)] px-5 py-2 text-xs font-bold text-black shadow-md transition hover:brightness-110 active:scale-95 disabled:opacity-50"
-                    style={{
-                      background: `linear-gradient(to right, ${projectButtonStyle.from}, ${projectButtonStyle.to})`,
-                      color: projectButtonStyle.textColor
-                    }}
+                    style={projectButtonStyle}
                   >
                     {movingSong ? <Spinner size="sm" color="current" /> : <FolderInput className="h-3.5 w-3.5" />}
                     <span>Move Track</span>
@@ -2027,10 +2003,7 @@ function ProductionStudioDashboard({
                     type="submit"
                     disabled={creatingSong}
                     className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[var(--color-brass)] to-[var(--color-gold)] px-5 py-2 text-xs font-bold text-black shadow-md transition hover:brightness-110 active:scale-95 disabled:opacity-50"
-                    style={{
-                      background: `linear-gradient(to right, ${projectButtonStyle.from}, ${projectButtonStyle.to})`,
-                      color: projectButtonStyle.textColor
-                    }}
+                    style={projectButtonStyle}
                   >
                     {creatingSong ? <Spinner size="sm" color="current" /> : <Sparkles className="h-3.5 w-3.5" />}
                     <span>Create & Launch Studio</span>
@@ -2210,10 +2183,7 @@ function ProductionStudioDashboard({
                     type="button"
                     onClick={() => handleAddTag(tagModalSong.id)}
                     className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-r from-[var(--color-brass)] to-[var(--color-gold)] text-black shadow-md transition hover:brightness-110"
-                    style={{
-                      background: `linear-gradient(to right, ${projectButtonStyle.from}, ${projectButtonStyle.to})`,
-                      color: projectButtonStyle.textColor
-                    }}
+                    style={projectButtonStyle}
                   >
                     <Plus className="h-4 w-4" />
                   </button>
@@ -2261,8 +2231,8 @@ function ProductionStudioDashboard({
                         disabled={songTags[tagModalSong.id]?.includes(suggestedTag)}
                         className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
                           songTags[tagModalSong.id]?.includes(suggestedTag)
-                            ? "border-[var(--color-copper)] bg-[var(--color-copper)]/10 text-[var(--color-copper)] opacity-50"
-                            : "border-[var(--color-border)] bg-[var(--color-surface-soft)] text-[var(--color-sand-2)] hover:border-[var(--color-copper)]/50 hover:text-[var(--color-copper)]"
+                            ? "border-[var(--color-copper)] bg-[var(--color-copper)]/10 text-[var(--color-studio-accent-text)] opacity-50"
+                            : "border-[var(--color-border)] bg-[var(--color-surface-soft)] text-[var(--color-sand-2)] hover:border-[var(--color-copper)]/50 hover:text-[var(--color-studio-accent-text)]"
                         }`}
                       >
                         {suggestedTag}
@@ -2361,7 +2331,7 @@ function ProductionStudioDashboard({
                           <button
                             type="button"
                             onClick={() => handleLoadPreset(preset)}
-                            className="flex items-center gap-2 text-xs font-semibold text-[var(--color-foreground)] hover:text-[var(--color-brass)]"
+                            className="flex items-center gap-2 text-xs font-semibold text-[var(--color-foreground)] hover:text-[var(--color-studio-accent-text)]"
                           >
                             <BookmarkCheck className="h-3.5 w-3.5" />
                             {preset.name}
@@ -2391,10 +2361,7 @@ function ProductionStudioDashboard({
                     type="button"
                     onClick={handleSavePreset}
                     className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[var(--color-brass)] to-[var(--color-gold)] px-5 py-2 text-xs font-bold text-black shadow-md transition hover:brightness-110 active:scale-95"
-                    style={{
-                      background: `linear-gradient(to right, ${projectButtonStyle.from}, ${projectButtonStyle.to})`,
-                      color: projectButtonStyle.textColor
-                    }}
+                    style={projectButtonStyle}
                   >
                     <Bookmark className="h-3.5 w-3.5" />
                     <span>Save Preset</span>
@@ -2661,10 +2628,7 @@ function ProductionStudioDashboard({
                     }
                   }}
                   className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[var(--color-brass)] to-[var(--color-gold)] px-4 py-2.5 text-sm font-bold text-black shadow-md transition hover:brightness-110"
-                  style={{
-                    background: `linear-gradient(to right, ${projectButtonStyle.from}, ${projectButtonStyle.to})`,
-                    color: projectButtonStyle.textColor
-                  }}
+                  style={projectButtonStyle}
                 >
                   <Disc3 className="h-4 w-4" />
                   <span>Open in Studio</span>

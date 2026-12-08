@@ -300,7 +300,7 @@ export function BandManagerModal({
                   <Users className="h-5 w-5" />
                 </div>
                 <div className="min-w-0">
-                  <div className="eyebrow text-[0.62rem] text-[var(--color-brass)]">
+                  <div className="eyebrow text-[0.62rem] text-[var(--color-studio-accent-text)]">
                     {t("band.collab")}
                   </div>
                   <h2 id="band-modal-title" className="truncate text-lg font-bold tracking-tight text-[var(--color-foreground)] sm:text-xl">

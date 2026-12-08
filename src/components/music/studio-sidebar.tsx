@@ -211,7 +211,11 @@ export function StudioSidebar({
         ) : null}
 
         <div className="flex gap-2">
-          <Button className="bg-[var(--color-copper)] text-white" radius="full" onPress={onRefresh}>
+          <Button
+            className="border border-[var(--color-copper)] bg-[var(--color-surface)] text-[var(--color-foreground)]"
+            radius="full"
+            onPress={onRefresh}
+          >
             <RefreshCw className="h-4 w-4" />
             Refresh
           </Button>
@@ -260,7 +264,7 @@ export function StudioSidebar({
                     className="h-2 w-2 shrink-0 rounded-full"
                     style={{ backgroundColor: songProject(song)?.color || "var(--color-sand-2)" }}
                   />
-                  <span style={{ color: songProject(song)?.color || undefined }}>
+                  <span>
                     {songProject(song)?.name ?? "Solo"}
                   </span>
                 </div>
@@ -285,7 +289,6 @@ export function StudioSidebar({
                       <Chip
                         size="sm"
                         variant="flat"
-                        style={{ color: songProject(song)?.color || undefined }}
                         startContent={
                           <span
                             aria-hidden="true"

@@ -138,15 +138,16 @@
   from the toolbar's format menu;
   local backing audio/video supports offset and bar-anchor cursor sync.
   Per-user, per-score view and mixer preferences survive reloads without
-  persisting local media URLs. New AlphaTab compositions use a six-string
-  visual 16th-note grid with chord and bar controls; grid edits and advanced
-  AlphaTex edits automatically update the rendered score, while invalid
-  AlphaTex cannot be saved as current. The visual input has bar, beat, and
-  subdivision guides. Saving replaces the song's single AlphaTab score, with
+  persisting local media URLs. New AlphaTab compositions use a six-line
+  tablature staff with string labels, fret numbers on string lines, chord
+  entry, and bar controls; the staff aligns to 16th-note positions with
+  measure, beat, and subdivision guides. Staff edits and advanced AlphaTex
+  edits automatically update the rendered score, while invalid AlphaTex cannot
+  be saved as current. Saving replaces the song's single AlphaTab score, with
   no AlphaTab score history panel or "save as new" version action. The
   AlphaTab editor has no legacy-grid switch, and existing grid partitures and
   MIDI/ASCII workflows remain available through their compatibility path.
-  (FR-097–FR-098)
+  (FR-097–FR-098, FR-109)
 - **Public access and membership**: anonymous users can load the Music Toolkit,
   public aliases, and membership plans; anonymous requests to Account,
   Production Studio, Prompt Library, and private APIs are gated. Membership
@@ -162,16 +163,22 @@
   (FR-102–FR-103)
 - **Studio exit and visual system**: closing Studio prompts only when the
   lyrics or notation editor has unsaved edits; Save & exit waits for editor
-  saves, and pin controls are absent. Selecting a band applies its valid hex
-  color to Studio accents. Display/body/mono fonts are Barlow Condensed,
-  Source Sans 3, and IBM Plex Mono; glass surfaces have no diagonal white
-  shine sweep. (FR-106–FR-107)
+  saves, and pin controls are absent. The global control/highlight palette is
+  sky blue and cyan in light and dark themes. Selecting a band applies its
+  valid hex color to non-text Studio accents; text uses default theme colors,
+  and primary actions retain readable text on neutral surfaces.
+  Display/body/mono fonts are Barlow Condensed, Source Sans 3, and IBM Plex Mono;
+  glass surfaces have no diagonal white shine sweep. (FR-106–FR-108, FR-110)
+
+- **Band accent readability**: no Production Studio text or band/project label
+  uses the selected band's custom color. Band color remains available for
+  non-text accents and primary action outlines. (FR-110)
 
 ## MVP definition (agreed)
 
 **MVP = all currently implemented features, monetization free-first.**
 
-MVP is done when every FR-001–FR-107 passes with:
+MVP is done when every FR-001–FR-110 passes with:
 
 1. PayPal **sandbox or unconfigured** (paid buttons degrade gracefully to
    "not configured"); live payments are Phase 2.
