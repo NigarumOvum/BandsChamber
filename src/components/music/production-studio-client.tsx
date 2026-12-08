@@ -41,6 +41,7 @@ import { Spinner } from "@heroui/react";
 import { toast } from "sonner";
 
 import { CollapsibleCard } from "@/components/collapsible-card";
+import { PAGE_QUICK_ACTIONS_EVENT } from "@/components/page-quick-actions";
 import { BandManagerModal } from "@/components/music/band-manager-modal";
 import { ProductionStudioModal } from "@/components/music/production-studio-modal";
 import { SongComments } from "@/components/music/song-comments";
@@ -552,6 +553,20 @@ function ProductionStudioDashboard({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [quickActionsSong]);
 
+  useEffect(() => {
+    const handlePageQuickActions = (event: Event) => {
+      if (
+        event instanceof CustomEvent &&
+        event.detail?.pageId === "production-studio"
+      ) {
+        setShowShortcutsHelp(true);
+      }
+    };
+
+    window.addEventListener(PAGE_QUICK_ACTIONS_EVENT, handlePageQuickActions);
+    return () => window.removeEventListener(PAGE_QUICK_ACTIONS_EVENT, handlePageQuickActions);
+  }, []);
+
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -878,13 +893,14 @@ function ProductionStudioDashboard({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* 1. Band & Project Hub Bar */}
       <CollapsibleCard
-        defaultOpen={false}
+        defaultOpen
         title="Bands & Project Workspaces"
-        subtitle="Organize songs by band and collaborate with registered users across your private workspace (collapsed by default)"
+        subtitle="Organize songs by band and manage collaborators."
         eyebrow="Shared Production"
+        bodyClassName="space-y-4"
         icon={<Users className="h-4 w-4 text-[var(--color-brass)]" />}
         badge={
           <span className="glass-pill px-2.5 py-0.5 text-[11px] font-bold text-[var(--color-brass)]">
@@ -893,14 +909,6 @@ function ProductionStudioDashboard({
         }
         headerActions={
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowShortcutsHelp(true)}
-              title="Keyboard shortcuts (?)"
-              className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-sand-2)] transition hover:text-[var(--color-foreground)]"
-            >
-              <Search className="h-3.5 w-3.5" />
-            </button>
             <button
               type="button"
               onClick={() => {
@@ -919,7 +927,7 @@ function ProductionStudioDashboard({
           </div>
         }
       >
-        <div>
+        <div className="space-y-4">
           {activeProject && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-soft)] p-4">
               <div className="flex items-center gap-3">
@@ -979,83 +987,82 @@ function ProductionStudioDashboard({
               </button>
             </div>
           )}
-        </div>
-      </CollapsibleCard>
-
-      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-soft)] px-3 py-2.5">
-        <span className="mr-1 text-[10px] font-black uppercase tracking-widest text-[var(--color-sand-2)]">
-          Filter by band
-        </span>
-        <button
-          type="button"
-          aria-pressed={selectedProjectSlug === "all"}
-          onClick={() => setSelectedProjectSlug("all")}
-          className={`glass-pill flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition ${
-            selectedProjectSlug === "all"
-              ? "glass-pill-active border-[var(--color-info-border)] text-[var(--color-foreground)]"
-              : "text-[var(--color-sand-2)] hover:text-[var(--color-foreground)]"
-          }`}
-        >
-          <Globe2 className="h-3.5 w-3.5" />
-          <span>All Bands</span>
-          <span className="rounded-full bg-[var(--color-surface-soft)] px-1.5 py-0.2 text-[10px]">
-            {songs.length}
-          </span>
-        </button>
-        <button
-          type="button"
-          aria-pressed={selectedProjectSlug === "solo"}
-          onClick={() => setSelectedProjectSlug("solo")}
-          className={`glass-pill flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition ${
-            selectedProjectSlug === "solo"
-              ? "glass-pill-active text-[var(--color-foreground)]"
-              : "text-[var(--color-sand-2)] hover:text-[var(--color-foreground)]"
-          }`}
-        >
-          <Music className="h-3.5 w-3.5" />
-          <span>Solo</span>
-          <span className="rounded-full bg-[var(--color-surface-soft)] px-1.5 py-0.2 text-[10px]">
-            {songs.filter((song) => !song.project_slug).length}
-          </span>
-        </button>
-        {projects.map((project) => {
-          const isSelected = selectedProjectSlug === project.slug;
-          return (
+          <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-soft)] px-3 py-2.5">
+            <span className="mr-1 text-[10px] font-black uppercase tracking-widest text-[var(--color-sand-2)]">
+              Filter by band
+            </span>
             <button
-              key={project.id}
               type="button"
-              aria-pressed={isSelected}
-              onClick={() => setSelectedProjectSlug(project.slug)}
-              className={`glass-pill flex items-center gap-2 px-3 py-1.5 text-xs font-semibold transition ${
-                isSelected
+              aria-pressed={selectedProjectSlug === "all"}
+              onClick={() => setSelectedProjectSlug("all")}
+              className={`glass-pill flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition ${
+                selectedProjectSlug === "all"
+                  ? "glass-pill-active border-[var(--color-info-border)] text-[var(--color-foreground)]"
+                  : "text-[var(--color-sand-2)] hover:text-[var(--color-foreground)]"
+              }`}
+            >
+              <Globe2 className="h-3.5 w-3.5" />
+              <span>All Bands</span>
+              <span className="rounded-full bg-[var(--color-surface-soft)] px-1.5 py-0.2 text-[10px]">
+                {songs.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={selectedProjectSlug === "solo"}
+              onClick={() => setSelectedProjectSlug("solo")}
+              className={`glass-pill flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition ${
+                selectedProjectSlug === "solo"
                   ? "glass-pill-active text-[var(--color-foreground)]"
                   : "text-[var(--color-sand-2)] hover:text-[var(--color-foreground)]"
               }`}
             >
-              <span
-                className="flex h-5 w-5 items-center justify-center rounded-md text-[10px] font-bold text-white"
-                style={{ backgroundColor: project.color || "#f59e0b" }}
-              >
-                {project.name.charAt(0).toUpperCase()}
-              </span>
-              <span>{project.name}</span>
+              <Music className="h-3.5 w-3.5" />
+              <span>Solo</span>
               <span className="rounded-full bg-[var(--color-surface-soft)] px-1.5 py-0.2 text-[10px]">
-                {project.songCount}
+                {songs.filter((song) => !song.project_slug).length}
               </span>
             </button>
-          );
-        })}
-        {activeFilterCount > 0 ? (
-          <button
-            type="button"
-            onClick={clearAllFilters}
-            className="glass-pill ml-auto flex items-center gap-1.5 border-red-500/30 px-3 py-1.5 text-xs font-semibold text-red-400 transition hover:bg-red-500/10"
-          >
-            <FilterX className="h-3.5 w-3.5" />
-            <span>Clear {activeFilterCount} filter{activeFilterCount === 1 ? "" : "s"}</span>
-          </button>
-        ) : null}
-      </div>
+            {projects.map((project) => {
+              const isSelected = selectedProjectSlug === project.slug;
+              return (
+                <button
+                  key={project.id}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => setSelectedProjectSlug(project.slug)}
+                  className={`glass-pill flex items-center gap-2 px-3 py-1.5 text-xs font-semibold transition ${
+                    isSelected
+                      ? "glass-pill-active text-[var(--color-foreground)]"
+                      : "text-[var(--color-sand-2)] hover:text-[var(--color-foreground)]"
+                  }`}
+                >
+                  <span
+                    className="flex h-5 w-5 items-center justify-center rounded-md text-[10px] font-bold text-white"
+                    style={{ backgroundColor: project.color || "#f59e0b" }}
+                  >
+                    {project.name.charAt(0).toUpperCase()}
+                  </span>
+                  <span>{project.name}</span>
+                  <span className="rounded-full bg-[var(--color-surface-soft)] px-1.5 py-0.2 text-[10px]">
+                    {project.songCount}
+                  </span>
+                </button>
+              );
+            })}
+            {activeFilterCount > 0 ? (
+              <button
+                type="button"
+                onClick={clearAllFilters}
+                className="glass-pill ml-auto flex items-center gap-1.5 border-red-500/30 px-3 py-1.5 text-xs font-semibold text-red-400 transition hover:bg-red-500/10"
+              >
+                <FilterX className="h-3.5 w-3.5" />
+                <span>Clear {activeFilterCount} filter{activeFilterCount === 1 ? "" : "s"}</span>
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </CollapsibleCard>
       {/* 2. Songs Catalog & Search / Action Bar */}
       <div className={isStudioModalOpen ? "hidden" : "flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"}>
         <div className="flex flex-1 flex-wrap items-center gap-2">

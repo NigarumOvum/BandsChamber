@@ -13,7 +13,7 @@ export default async function PromptLibraryPage({ searchParams }: PromptLibraryP
       title="Prompt Library"
       eyebrow="Creative Recipes"
       description="Create and edit reusable prompts for songwriting passes, arrangement direction, bilingual adaptation, and production cleanup."
-      pageKey="prompt-library"
+      requireLogin
     >
       <TemplatesClient
         libraryEyebrow="Prompt library"

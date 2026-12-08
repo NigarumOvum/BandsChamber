@@ -12,12 +12,9 @@ import { HeaderAccountLink } from "@/components/header-bits";
 import { LanguageSwitcher } from "@/components/language-provider";
 import { PageTransition } from "@/components/page-transition";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { PWAInstallButton } from "@/components/pwa/pwa-install-button";
 import { GlassSurface } from "@/components/ui/glass-surface";
 import { SkipLink } from "@/components/skip-link";
-import { ensureUserCanAccessPage, requireCurrentUser } from "@/lib/auth";
-import type { ManagedPageKey } from "@/lib/access";
-import { canAccessProductionStudio } from "@/lib/hub-access";
+import { getCurrentUser } from "@/lib/auth";
 
 const PAGE_ICONS: Record<string, ReactNode> = {
   "Music Toolkit": <Music className="h-5 w-5 text-[var(--color-copper)]" />,
@@ -29,13 +26,15 @@ type NavItemConfig = {
   href: string;
   label: string;
   icon: AppNavIconId;
-  hub?: "production";
-  pageKey?: ManagedPageKey;
+  requiresUser?: boolean;
+  email?: string;
 };
 
+const PROMPT_LIBRARY_NAV_EMAIL = "b.pdrn.rdz@gmail.com";
+
 const navItems: NavItemConfig[] = [
-  { href: "/production-studio", label: "Production Studio", icon: "production", hub: "production" },
-  { href: "/prompt-library", label: "Prompt Library", icon: "prompt-library", pageKey: "prompt-library" },
+  { href: "/production-studio", label: "Production Studio", icon: "production", requiresUser: true },
+  { href: "/prompt-library", label: "Prompt Library", icon: "prompt-library", requiresUser: true, email: PROMPT_LIBRARY_NAV_EMAIL },
 ];
 
 export type ToolkitNavLink = {
@@ -51,7 +50,9 @@ type AppShellProps = {
   description: string;
   children: ReactNode;
   aside?: ReactNode;
-  pageKey?: ManagedPageKey;
+  requireLogin?: boolean;
+  hidePageHeader?: boolean;
+  quickActions?: ReactNode;
   /** Extra nav links injected between the main nav links and the right controls (e.g. harmony, progressions) */
   toolkitLinks?: ReactNode;
   /** Slot rendered inline with the page title — used for the fullscreen toggle */
@@ -64,31 +65,21 @@ export async function AppShell({
   description,
   children,
   aside,
-  pageKey,
+  requireLogin = false,
+  hidePageHeader = false,
+  quickActions,
   toolkitLinks,
   titleSlot,
 }: AppShellProps) {
-  const user = await requireCurrentUser();
-
-  if (pageKey && !(await ensureUserCanAccessPage(user, pageKey))) {
-    redirect(`/account?denied=${encodeURIComponent(pageKey)}`);
+  const user = await getCurrentUser();
+  if (requireLogin && !user) {
+    redirect("/login");
   }
 
-  const visibleNavItems = (
-    await Promise.all(
-      navItems.map(async (item) => {
-        if ("pageKey" in item && item.pageKey) {
-          return (await ensureUserCanAccessPage(user, item.pageKey)) ? item : null;
-        }
-
-        if (item.hub === "production") {
-          return (await canAccessProductionStudio(user)) ? item : null;
-        }
-
-        return item;
-      }),
-    )
-  ).filter((item): item is NavItemConfig => Boolean(item));
+  const visibleNavItems = navItems.filter((item) => {
+    if (item.requiresUser && !user) return false;
+    return !item.email || user?.email.trim().toLowerCase() === item.email;
+  });
 
   const navLinks = visibleNavItems.map(({ href, label, icon }) => ({ href, label, icon }));
 
@@ -131,10 +122,10 @@ export async function AppShell({
 
           {/* Right controls — compact icon cluster */}
           <div className="ml-auto flex shrink-0 items-center gap-1">
-            <GlobalSearchDialog />
-            <PWAInstallButton />
+            {user ? <GlobalSearchDialog /> : null}
+            {quickActions}
             <LanguageSwitcher />
-            <HeaderAccountLink name={user.name || user.email} />
+            <HeaderAccountLink name={user?.name || user?.email || null} />
             <ThemeToggle />
           </div>
           </div>
@@ -152,26 +143,25 @@ export async function AppShell({
               </aside>
             ) : null}
             <section className="space-y-4">
-              {/* Title row — icon + eyebrow + h1 + optional fullscreen button */}
-              <div className="flex items-center justify-between gap-3 px-2 sm:px-4">
-                <div className="flex flex-col gap-0.5">
-                  <div className="flex items-center gap-2.5">
-                    {PAGE_ICONS[title] && (
-                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--color-surface-strong)] border border-[var(--color-border)]">
-                        {PAGE_ICONS[title]}
+              {!hidePageHeader ? (
+                <div className="flex items-center justify-between gap-3 px-2 sm:px-4">
+                  <div className="flex flex-col gap-0.5">
+                    <div className="flex items-center gap-2.5">
+                      {PAGE_ICONS[title] && (
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--color-surface-strong)] border border-[var(--color-border)]">
+                          {PAGE_ICONS[title]}
+                        </div>
+                      )}
+                      <div className="flex flex-col sm:flex-row sm:items-baseline gap-0 sm:gap-3">
+                        <span className="eyebrow text-[0.6rem] opacity-60 uppercase tracking-[0.2em]">{eyebrow}</span>
+                        <h1 className="text-lg sm:text-xl font-black tracking-tight text-[var(--color-foreground)]">{title}</h1>
                       </div>
-                    )}
-                    <div className="flex flex-col sm:flex-row sm:items-baseline gap-0 sm:gap-3">
-                      <span className="eyebrow text-[0.6rem] opacity-60 uppercase tracking-[0.2em]">{eyebrow}</span>
-                      <h1 className="text-lg sm:text-xl font-black tracking-tight text-[var(--color-foreground)]">{title}</h1>
                     </div>
+                    <p className="text-xs text-[var(--color-sand-2)] opacity-80 line-clamp-1">{description}</p>
                   </div>
-                  <p className="text-xs text-[var(--color-sand-2)] opacity-80 line-clamp-1">{description}</p>
+                  {titleSlot ? <div className="shrink-0">{titleSlot}</div> : null}
                 </div>
-                {titleSlot ? (
-                  <div className="shrink-0">{titleSlot}</div>
-                ) : null}
-              </div>
+              ) : null}
               {children}
             </section>
           </main>

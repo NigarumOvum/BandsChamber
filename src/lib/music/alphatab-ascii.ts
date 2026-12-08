@@ -15,7 +15,18 @@ type AlphaTabAsciiSource = {
               isDead: boolean;
               string: number;
               fret: number;
+              isTieDestination?: boolean;
+              isHammerPullOrigin?: boolean;
+              isHammerPullDestination?: boolean;
+              isGhost?: boolean;
+              isStaccato?: boolean;
+              hasBend?: boolean;
+              slideOutType?: number;
+              vibrato?: number;
             }[];
+            duration?: number;
+            dots?: number;
+            isRest?: boolean;
           }[];
         }[];
       }[];
@@ -26,6 +37,37 @@ type AlphaTabAsciiSource = {
 function pitchName(midiNote: number | undefined, stringNumber: number): string {
   if (midiNote === undefined || !Number.isFinite(midiNote)) return `S${stringNumber}`;
   return PITCH_NAMES[((midiNote % 12) + 12) % 12];
+}
+
+function durationLabel(duration: number | undefined, dots: number | undefined): string {
+  const labels: Record<number, string> = {
+    [-4]: "4w",
+    [-2]: "2w",
+    1: "w",
+    2: "h",
+    4: "q",
+    8: "e",
+    16: "s",
+    32: "t",
+    64: "x",
+    128: "o",
+    256: "d",
+  };
+  const label = duration === undefined ? "" : labels[duration] ?? "";
+  return label ? `${label}${".".repeat(Math.min(Math.max(dots ?? 0, 0), 3))}` : "";
+}
+
+function noteToken(note: AlphaTabAsciiSource["tracks"][number]["staves"][number]["bars"][number]["voices"][number]["beats"][number]["notes"][number]): string {
+  let token = note.isDead ? "x" : String(note.fret);
+  if (note.isGhost) token = `(${token})`;
+  if (note.isTieDestination) token += "~";
+  if (note.isHammerPullOrigin) token += "h";
+  if (note.isHammerPullDestination) token += "p";
+  if (note.hasBend) token += "b";
+  if (note.slideOutType) token += "/";
+  if (note.vibrato) token += "v";
+  if (note.isStaccato) token += ".";
+  return token;
 }
 
 export function alphaTabScoreToAscii(score: AlphaTabAsciiSource): string {
@@ -42,8 +84,11 @@ export function alphaTabScoreToAscii(score: AlphaTabAsciiSource): string {
           const cells = beats.map((beat) => {
             const frets = beat.notes
               .filter((note) => note.isStringed && note.string === stringNumber)
-              .map((note) => (note.isDead ? "x" : String(note.fret)));
-            return frets.length > 0 ? frets.join("/") : "-";
+              .map(noteToken);
+            const duration = durationLabel(beat.duration, beat.dots);
+            if (frets.length > 0) return `${frets.join("/")}${duration ? `[${duration}]` : ""}`;
+            if (beat.isRest) return `R${duration ? `[${duration}]` : ""}`;
+            return "-";
           });
           return cells.join("-");
         });

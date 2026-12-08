@@ -2,6 +2,7 @@ import { createClient } from "@libsql/client";
 import { LibsqlDialect, type LibsqlDialectConfig } from "@libsql/kysely-libsql";
 import { dash } from "@better-auth/infra";
 import { APIError, betterAuth } from "better-auth";
+import { getSessionCookie } from "better-auth/cookies";
 import { nextCookies } from "better-auth/next-js";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -616,6 +617,9 @@ export async function getCurrentUser() {
   // Read request headers first so pages are request-rendered and the build
   // never tries to touch the database during prerendering.
   const requestHeaders = await headers();
+  if (!getSessionCookie(requestHeaders)) {
+    return null;
+  }
   await ensureAuthTables();
   const session = await getAuth().api.getSession({ headers: requestHeaders });
   return session ? mapBetterAuthUser(session.user as unknown as Record<string, unknown>) : null;

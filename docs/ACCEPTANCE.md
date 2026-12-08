@@ -58,10 +58,11 @@
   touch targets (44px min), and proper chevron button with ARIA labels;
   Theory Lab uses simplified titles ("Scales & Keyboard", "Chords"),
   icon-only mode toggles on mobile, and scrollable piano/fretboard;
-  Progression client uses simplified titles ("Progressions", "Presets"),
-  responsive playback settings, icon-only buttons on mobile, and smaller
-  chord tiles. Global CSS includes safe area insets, reduced motion support,
-  high contrast mode, and horizontal overflow prevention. (FR-083–FR-088)
+  Progression client uses one "Progressions" section (builder and preset
+  library together), responsive playback settings, icon-only buttons on
+  mobile, and smaller chord tiles. Global CSS includes safe area insets,
+  reduced motion support,
+  high contrast mode, and horizontal overflow prevention. (FR-083–FR-088, FR-096)
 - **Studio**: create song → edit lyrics/metadata/sections/layers/partitures
   → Songs Library groups entries by band, sorts groups/song titles, and its
   filter shows all bands, one band, or Solo and persists per user; collapsed
@@ -79,12 +80,13 @@
 - **Account/Auth**: full register → verify → login → forgot → reset →
   change-password → change-email → logout cycle passes on Better Auth
   (`better-auth.session_token`, single-use verify/reset ledger); legacy
-  `app_user` rows are migrated with the same ids so access, membership, and
-  songs stay attached; admin toggles propagate within a refresh; denied links
-  land on `/account?denied=`. (FR-001–FR-011, FR-090)
-- **PWA/i18n**: installable from a production build; offline reload shows
+  `app_user` rows are migrated with the same ids so membership and songs stay
+  attached; account remains private and registered-user name edits work.
+  (FR-001–FR-010, FR-090, FR-100)
+- **PWA/i18n**: installable from a production build using the footer affordance
+  (no Install App control in the sticky navbar); offline reload shows
   pill + shell; locale switch translates chrome + music strings and persists
-  per user; footer links/CTAs resolve. (FR-037–FR-040)
+  per user; footer links/CTAs resolve. (FR-037–FR-040, FR-099)
 - **UI / glass**: navbar, footer, page panels, dashboard & collapsible cards,
   sidebars, form fields, list rows, and modals all show the liquid-glass
   refraction layer over the existing glass CSS; on Safari/Firefox surfaces
@@ -111,19 +113,42 @@
   the Global Search dialog serves as an interactive Command Palette (`⌘K`) with
   shortcuts cheat sheet (`?`). (FR-093–FR-095)
 - **AlphaTab score workflow**: Create tabs from fret.string notes (`0.6` means
-  an open sixth string; `|` separates bars) or import supported Guitar Pro,
+  an open sixth string), chord groups `(0.6 2.5)`, `r` rests, and duration
+  directives such as `:8`; `|` separates bars. Import supported Guitar Pro,
   MusicXML, Capella, or alphaTex scores up to 5 MB. Rendering shows the
-  tablature in AlphaTab; the ASCII Tab Output reflects its string/fret positions.
+  tablature in AlphaTab; the ASCII Tab Output includes score rhythm and
+  articulation details.
   New tab titles and filenames default to the selected song title. Playback,
-  cursor, stop, and loop controls work; saving and reloading preserves the score.
-  The legacy grid remains separate and does not overwrite score partitures.
-  (FR-097)
+  cursor, stop, seek, speed, metronome, count-in, selected-bar loops, and note
+  audition work.   Track visibility/mute/solo/volume/pan/transpose and score
+  layout/notation/zoom/spacing/scroll/print controls work, including Parchment,
+  slash/numbered notation, SoundFont and output-device selection, and MIDI
+  activity. Advanced AlphaTex inserts at the caret and reports source locations.
+  Guitar Pro, AlphaTex, MIDI, WAV, and full-score MusicXML exports download;
+  local backing audio/video supports offset and bar-anchor cursor sync.
+  Per-user, per-score view and mixer preferences survive reloads without
+  persisting local media URLs. New AlphaTab compositions use a six-string
+  visual 16th-note grid with chord and bar controls; grid edits and advanced
+  AlphaTex edits automatically update the rendered score, while invalid
+  AlphaTex cannot be saved as current. The AlphaTab editor has no legacy-grid
+  switch, and existing grid partitures and MIDI/ASCII workflows remain
+  available through their compatibility path. (FR-097–FR-098)
+- **Public access and membership**: anonymous users can load the Music Toolkit,
+  public aliases, and membership plans; anonymous requests to Account,
+  Production Studio, Prompt Library, and private APIs are gated. Membership
+  plans/config are public, but subscription state and actions require sign-in.
+  Production Studio is linked for all signed-in users; Prompt Library’s navbar
+  link appears only for `b.pdrn.rdz@gmail.com`. (FR-100–FR-101)
+- **Production Studio compact UI**: the Song workspace title/description row is
+  absent; the navbar keyboard action opens the Studio shortcuts dialog; Shared
+  Production and Filter by band are inside one initially open card.
+  (FR-102–FR-103)
 
 ## MVP definition (agreed)
 
 **MVP = all currently implemented features, monetization free-first.**
 
-MVP is done when every FR-001–FR-097 passes with:
+MVP is done when every FR-001–FR-103 passes with:
 
 1. PayPal **sandbox or unconfigured** (paid buttons degrade gracefully to
    "not configured"); live payments are Phase 2.

@@ -1,5 +1,5 @@
 import { errorResponse, jsonResponse, parseJsonBody } from "@/lib/api";
-import { ensureUserCanAccessPage, requireApiUser } from "@/lib/auth";
+import { requireApiUser } from "@/lib/auth";
 import { getMusicTaskTemplateById, getSongDetail, updateSong } from "@/lib/music/db";
 import {
   buildPromptMessages,
@@ -21,10 +21,6 @@ export async function POST(request: Request) {
     });
     if (limited) return limited;
 
-    if (!(await ensureUserCanAccessPage(user, "prompt-library"))) {
-      throw new Error("Forbidden");
-    }
-
     const body = await parseJsonBody<{
       templateId?: string;
       songId?: string;
@@ -40,10 +36,6 @@ export async function POST(request: Request) {
 
     if (!songId) {
       throw new Error("Song is required");
-    }
-
-    if (!(await ensureUserCanAccessPage(user, "song-studio"))) {
-      throw new Error("Forbidden");
     }
 
     const [template, detail] = await Promise.all([

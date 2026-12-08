@@ -444,48 +444,48 @@ export function ProgressionClient() {
               </button>
             )}
           </div>
-        </div>
-      </CollapsibleCard>
 
-      {/* ─── Presets Library ─── */}
-      <CollapsibleCard
-        defaultOpen={true}
-        title="Presets"
-        subtitle={`${filteredPresets.length} progressions`}
-        eyebrow="Library"
-        icon={<Layers className="h-5 w-5 text-[var(--color-brass)]" />}
-        headerActions={
-          <select
-            value={presetCategory}
-            onChange={(e) => setPresetCategory(e.target.value)}
-            className="field w-auto py-1 text-[11px] font-bold"
-          >
-            <option value="All">All</option>
-            {PROGRESSION_CATEGORIES.map((category) => (
-              <option key={category} value={category}>{category}</option>
-            ))}
-          </select>
-        }
-      >
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-          {filteredPresets.map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              onClick={() => applyPreset(preset)}
-              title={preset.description}
-              className="song-list-item rounded-xl p-3 text-left transition hover:border-[var(--color-copper)] min-h-[44px]"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <span className="text-sm font-black text-[var(--color-foreground)]">{preset.name}</span>
-                <span className="text-[9px] font-bold uppercase tracking-wider text-[var(--color-brass)]">{preset.category}</span>
+          {/* Preset library — same section as the builder */}
+          <div className="space-y-3 border-t border-[var(--color-stroke)]/40 pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="eyebrow text-[0.55rem] opacity-75">Library</p>
+                <p className="text-sm font-bold tracking-tight text-[var(--color-foreground)]">Presets</p>
+                <p className="text-[11px] text-[var(--color-sand-2)]">{filteredPresets.length} progressions</p>
               </div>
-              <p className="mt-0.5 line-clamp-1 text-[11px] text-[var(--color-sand-2)]">{preset.description}</p>
-              <p className="mt-1.5 font-mono text-[10px] font-bold text-[var(--color-copper)]">
-                {preset.chords.map((chord) => `${chord.root}${chord.quality === "Maj" ? "" : chord.quality}`).join(" · ")}
-              </p>
-            </button>
-          ))}
+              <select
+                value={presetCategory}
+                onChange={(e) => setPresetCategory(e.target.value)}
+                aria-label="Preset category"
+                className="field w-auto py-1 text-[11px] font-bold"
+              >
+                <option value="All">All</option>
+                {PROGRESSION_CATEGORIES.map((category) => (
+                  <option key={category} value={category}>{category}</option>
+                ))}
+              </select>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+              {filteredPresets.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => applyPreset(preset)}
+                  title={preset.description}
+                  className="song-list-item rounded-xl p-3 text-left transition hover:border-[var(--color-copper)] min-h-[44px]"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-sm font-black text-[var(--color-foreground)]">{preset.name}</span>
+                    <span className="text-[9px] font-bold uppercase tracking-wider text-[var(--color-brass)]">{preset.category}</span>
+                  </div>
+                  <p className="mt-0.5 line-clamp-1 text-[11px] text-[var(--color-sand-2)]">{preset.description}</p>
+                  <p className="mt-1.5 font-mono text-[10px] font-bold text-[var(--color-copper)]">
+                    {preset.chords.map((chord) => `${chord.root}${chord.quality === "Maj" ? "" : chord.quality}`).join(" · ")}
+                  </p>
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       </CollapsibleCard>
     </div>

@@ -49,7 +49,7 @@ function loadPaypalSdk(clientId: string, currency: string): Promise<void> {
   });
 }
 
-export function MembershipClient() {
+export function MembershipClient({ isAuthenticated }: { isAuthenticated: boolean }) {
   const searchParams = useSearchParams();
   const { t } = useI18n();
   const [plans, setPlans] = useState<MembershipPlan[]>([]);
@@ -63,23 +63,24 @@ export function MembershipClient() {
   const paypalButtonsRef = useRef<HTMLDivElement | null>(null);
 
   const refresh = useCallback(async () => {
-    const [plansRes, stateRes, configRes] = await Promise.all([
+    const [plansRes, configRes, stateRes] = await Promise.all([
       fetchPlans(),
-      fetchSubscriptionState(),
       fetchPaypalConfig(),
+      isAuthenticated ? fetchSubscriptionState() : Promise.resolve(null),
     ]);
     setPlans(plansRes.plans);
-    setSubscription(stateRes.subscription);
-    setPayments(stateRes.payments);
+    setSubscription(stateRes?.subscription ?? null);
+    setPayments(stateRes?.payments ?? []);
     setConfig(configRes);
     return { stateRes, configRes };
-  }, []);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     // Initial membership state load (same pattern as production-studio catalog load).
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void refresh()
       .then(async ({ stateRes }) => {
+        if (!stateRes) return;
         // Returning from PayPal subscription approval — confirm against PayPal.
         if (searchParams.get("approved") === "1" && stateRes.subscription?.paypalSubscriptionId) {
           try {
@@ -141,6 +142,11 @@ export function MembershipClient() {
   }, [payingPlanId, config, sdkReady]);
 
   async function handlePlanAction(plan: MembershipPlan) {
+    if (!isAuthenticated) {
+      window.location.assign("/login?next=%2Fmembership");
+      return;
+    }
+
     if (plan.priceCents === 0) {
       setBusyPlan(plan.id);
       try {
@@ -205,7 +211,7 @@ export function MembershipClient() {
 
   return (
     <div className="space-y-5">
-      {/* Current membership */}
+      {isAuthenticated ? (
       <GlassSurface className="panel glass-shine flex flex-wrap items-center justify-between gap-3 rounded-[1.75rem] p-5">
         <div className="flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--color-brass)] text-black">
@@ -243,6 +249,7 @@ export function MembershipClient() {
           </button>
         ) : null}
       </GlassSurface>
+      ) : null}
 
       {/* Plans */}
       <div className="grid gap-4 md:grid-cols-3">
@@ -289,6 +296,8 @@ export function MembershipClient() {
                   <Loader2 className="mx-auto h-4 w-4 animate-spin" />
                 ) : isCurrent ? (
                   t("membership.currentPlan")
+                ) : !isAuthenticated ? (
+                  t("membership.signInToSelect")
                 ) : plan.priceCents === 0 ? (
                   t("membership.chooseFree")
                 ) : plan.billingInterval === "monthly" ? (
@@ -314,7 +323,7 @@ export function MembershipClient() {
         })}
       </div>
 
-      {/* Payment history */}
+      {isAuthenticated ? (
       <GlassSurface className="panel glass-shine rounded-[1.75rem] p-5">
         <div className="eyebrow mb-3">{t("membership.paymentHistory")}</div>
         {payments.length === 0 ? (
@@ -343,6 +352,7 @@ export function MembershipClient() {
           {t("membership.securedNote")}
         </p>
       </GlassSurface>
+      ) : null}
     </div>
   );
 }

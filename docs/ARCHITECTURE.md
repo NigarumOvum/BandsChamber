@@ -40,23 +40,24 @@
   `src/instrumentation.ts`, service `bandschamber-studio`, production sampled
   at 10 %). Tracing needs no env vars or secrets.
 - **PWA**: `@ducanh2912/next-pwa` (disabled in dev), manifest shortcuts,
-  offline pill, install prompt
+  offline pill, install prompt in the footer (not the sticky navbar)
 - **Tests**: Vitest, pure music-theory/sample libs only (`*.test.ts`)
 
-No `middleware.ts` — auth and access are enforced **per page and per API
-route**. Any new route must do the same (see §5).
+Next.js 16 uses `src/proxy.ts` for coarse public/private route handling; pages
+and API handlers still enforce session, ownership, and admin rules directly.
+Any new API route must gate private data and mutations (see §5).
 
 ## 2. Hubs & routes
 
 | Route | What renders | Gate |
 |---|---|---|
-| `/` | Music Toolkit hub (Harmony tab + Progressions section below, lazy `dynamic(ssr:false)`) | login; **free Harmony fallback** when zero tabs granted |
-| `/music-toolkit`, `/theory-lab`, `/progressions`, `/musician-helpers` | Redirect aliases to `/` | login |
-| `/production-studio?tab=notation\|audio\|lyrics` (+ `song`) | Studio hub shell + song catalog + studio modal | login + ≥1 studio tab |
+| `/` | Public Music Toolkit hub (Harmony tab + Progressions section below, lazy `dynamic(ssr:false)`) | public |
+| `/music-toolkit`, `/theory-lab`, `/progressions`, `/musician-helpers` | Redirect aliases to `/` | public |
+| `/production-studio?tab=notation\|audio\|lyrics` (+ `song`) | Studio hub shell + song catalog + studio modal; compact layout with band filters in Shared Production card | login |
 | `/tab-studio`, `/daw`, `/lyrics-library`, `/song-studio` | Redirect aliases to `/production-studio?tab=…` | login |
-| `/prompt-library` | Prompt templates + runner (full-width library, top-right Create Prompt modal editor, color-enriched details modal) | login + `prompt-library` pageKey |
-| `/membership` | Plans, PayPal checkout, history | login |
-| `/account` | Profile, security, membership, access (admin tab) | login |
+| `/prompt-library` | Prompt templates + runner (full-width library, top-right Create Prompt modal editor, color-enriched details modal) | login |
+| `/membership` | Public plan catalog; signed-in users can manage membership and payments | public catalog; account actions require login |
+| `/account` | Profile, security, registered-user management | login |
 | `/login`, `/register`, `/forgot-password`, `/reset-password`, `/verify-email` | Auth flows | logged-in users redirect to `/` |
 
 ## 3. Data model (one Turso DB, tables auto-created + `ensureColumn` migrations)
@@ -87,26 +88,35 @@ Pro $9.99 mo / Lifetime $149), `membership_subscriptions`
 
 ## 4. Roles & access
 
-- `isAdmin` flag **or** bootstrap email (`BOOTSTRAP_ADMIN_EMAILS`) ⇒ admin
-  (full page map, immutable in UI). An active paid membership
-  (`hasActivePaidMembership`) also unlocks every page key; free plans and
-  lapsed subscriptions fall back to explicit grants.
-- 9 manageable page keys in `src/lib/access.ts`, grouped into Production
-  Studio / Music Toolkit / Prompt Library hubs (`HUB_ACCESS_GROUPS`).
+- Music Toolkit routes and Membership plan/config reads are public. Production
+  Studio, Prompt Library, and Account pages require a signed-in session.
+  Membership state, selection, checkout, cancellation, and payment APIs remain
+  authenticated and scoped to the current user.
+- Prompt Library is reachable by any signed-in user, but its navbar link is
+  shown only when the normalized email matches `b.pdrn.rdz@gmail.com`.
+  Production Studio is shown to every signed-in user.
+- `isAdmin` flag **or** bootstrap email (`BOOTSTRAP_ADMIN_EMAILS`) ⇒ admin.
+  `app_page_access` and its admin API remain for legacy record compatibility,
+  but page grants no longer gate public pages, Studio tabs, or prompt runs.
+- The proxy permits public page routes and the Membership catalog endpoints,
+  while redirecting anonymous requests to private pages and APIs. API handlers
+  still enforce user/admin authorization for private data and mutations.
 - Toolkit tabs map to pageKeys: harmony→`theory-lab`, tuner→`musician-helpers`
   (tuner is embedded inside the Harmony tab; `?tab=tuner` redirects to harmony).
   Progressions is no longer a tab — it renders directly on the home page below
   the Harmony tab area. `/?tab=harmony` is surfaced as a compact navbar link —
   no tab bar is rendered inside the page. The top navbar is sticky at `top-0`
-  with compact icon-only controls (language, account, theme). Fullscreen toggle
-  lives next to the page title (h1 row).
+  with compact icon-only controls (language, account/login, theme) and an
+  optional page-specific Quick Actions slot. Fullscreen toggle lives next to
+  the page title (h1 row).
 - Harmony tab contains: "Scales & Keyboard" section (piano + fretboard + scale
   explorer) and "Chords" section (constructor with How-to-Play, per-instrument
   Play chord, follows selected inversion). Titles simplified for brevity.
   Tuner and Metronome have been removed from the Harmony tab (2026-11-21).
-- Progressions renders on the home page below the tabbed area: "Progressions"
-  card (timeline + playback) and "Presets" card (library) — no Chord Voicing
-  Preview. Titles simplified for brevity.
+- Progressions renders on the home page below the tabbed area as one
+  collapsible section: the chord timeline and playback, with the preset
+  library (category filter + preset grid) inside the same card — no separate
+  "Presets" card and no Chord Voicing Preview.
 - **UI/UX** (2026-11-21): AppShell page titles display contextual icons
   (Music/Music2/WandSparkles) and stack vertically on mobile. CollapsibleCard
   headers use responsive padding, 44px minimum touch targets, and proper
@@ -120,8 +130,8 @@ Pro $9.99 mo / Lifetime $149), `membership_subscriptions`
   screens use the same `page-transition` class. The animation has no fill
   mode so its temporary transform cannot trap `position: fixed` descendants;
   `prefers-reduced-motion` disables it.
-- Server: `requireCurrentUser()` → `/login`; `AppShell({pageKey})` → denied
-  redirect; API: `requireApiUser` (401) / `requireAdminApiUser` (403).
+- Server: protected pages use `requireCurrentUser()` or `AppShell({requireLogin})`
+  → `/login`; API: `requireApiUser` (401) / `requireAdminApiUser` (403).
 - Known scoping quirk (see REQUIREMENTS NFR/security notes): any song with a
   non-empty `project_slug` is readable by every logged-in user; comments live
   only in per-user localStorage.
@@ -149,15 +159,28 @@ Pro $9.99 mo / Lifetime $149), `membership_subscriptions`
   band/project badge in its band color; the navbar brand uses the PWA app icon.
 - **DAW**: MIDI import → layers (gain/pan/mute/solo) → tempo-ratio playback →
   note edit/quantize → JSON manifest export.
-- **Tabs**: compact fret.string notes (`0.6` means open sixth string, `|`
-  separates bars) are converted to AlphaTex and rendered as tablature in
+- **Tabs**: compact fret.string notes (`0.6` means open sixth string), chord
+  groups, rests, and duration directives (with `|` between bars) are converted
+  to AlphaTex and rendered as tablature in
   AlphaTab. New tab titles and `.atex` filenames default to the selected song;
   imports of Guitar Pro, MusicXML, Capella, and alphaTex files up to 5 MB are
-  also supported. Playback/cursor/looping, score-derived ASCII preview/export,
-  and song partiture persistence use the AlphaTab score model. The latest score
-  auto-loads with its song. The legacy grid remains separate for existing
-  partitures and MIDI/ASCII workflows. `src/lib/music/alphatab-score.ts`
-  validates and encodes scores.
+  also supported. New compositions use a six-string visual fretboard grid with
+  16th-note steps and automatic debounced score rendering; advanced AlphaTex
+  source also validates and re-renders automatically, reports source locations,
+  and inserts snippets at the caret. The AlphaTab editor has no legacy-grid
+  toggle; old grid partitures and MIDI/ASCII workflows remain on their
+  compatibility path. Playback
+  controls include track visibility/mixing/transpose, speed/volume, seek,
+  metronome/count-in/triplet feel, bar-range looping, beat/note audition, MIDI
+  event display, output-device/SoundFont selection, and local backing-media
+  sync offsets and anchors. Layout, Parchment, slash/numbered notation,
+  spacing/scroll/zoom/print controls are available. Exports include Guitar Pro,
+  AlphaTex, MIDI, WAV, and full-score MusicXML. Score-derived ASCII includes
+  duration and articulation details. Per-user, per-score display/playback/mixer
+  preferences are local and exclude media object URLs. Song partiture
+  persistence uses the AlphaTab score model; the latest score auto-loads with
+  its song. `src/lib/music/alphatab-score.ts` validates and encodes scores;
+  `src/lib/music/musicxml-export.ts` serializes full AlphaTab scores.
 - **Composition UX & Theory Bridge** (2026-11-28): Chord progressions can be sent
   directly to the Tab Studio grid; the Interactive Fretboard includes a Chord Finder
   with reverse chord recognition and strumming; the Lyrics Library features line-by-line

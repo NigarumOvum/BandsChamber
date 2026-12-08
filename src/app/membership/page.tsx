@@ -3,16 +3,19 @@ import { Suspense } from "react";
 import { AppShell } from "@/components/app-shell";
 import { MembershipClient } from "@/components/membership/membership-client";
 import { GlassSurface } from "@/components/ui/glass-surface";
+import { getCurrentUser } from "@/lib/auth";
 
-export default function MembershipPage() {
+export default async function MembershipPage() {
+  const user = await getCurrentUser();
+
   return (
     <AppShell
       title="Membership"
       eyebrow="Plans & billing"
-      description="Support the project and unlock the full studio. Checkout is handled securely by PayPal."
+      description="Browse plans and support the project; sign in to choose a plan or manage billing."
     >
       <Suspense fallback={<GlassSurface className="panel min-h-[280px] rounded-[1.75rem]" />}>
-        <MembershipClient />
+        <MembershipClient isAuthenticated={Boolean(user)} />
       </Suspense>
     </AppShell>
   );

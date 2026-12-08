@@ -2,7 +2,11 @@ import { importer, Settings } from "@coderline/alphatab";
 import { describe, expect, it } from "vitest";
 
 import { alphaTabScoreToAscii } from "@/lib/music/alphatab-ascii";
-import { tabNotesToAlphaTex, tabTitleToAlphaTexFileName } from "@/lib/music/tab-notes";
+import {
+  tabNotesToAlphaTex,
+  tabTitleToAlphaTexFileName,
+  visualTabGridToNotes,
+} from "@/lib/music/tab-notes";
 
 describe("tab note notation", () => {
   it("builds AlphaTex with the given title and bar separators", () => {
@@ -23,13 +27,61 @@ describe("tab note notation", () => {
     expect(note.isStringed).toBe(true);
     expect(note.fret).toBe(0);
     expect(note.string).toBe(1);
-    expect(alphaTabScoreToAscii(score)).toContain("E  |0|");
+    expect(alphaTabScoreToAscii(score)).toContain("E  |0[q]|");
+  });
+
+  it("supports chord groups, rests, and per-beat durations in the compact editor", () => {
+    const source = tabNotesToAlphaTex(":8 (0.6 2.5) :4 r | :16 4.1", "Rhythm");
+    expect(source).toBe('\\title "Rhythm"\n.\n:8 (0.6 2.5) :4 r | :16 4.1');
+
+    const parser = new importer.AlphaTexImporter();
+    parser.initFromString(source, new Settings());
+    const score = parser.readScore();
+    const firstBarBeats = score.tracks[0].staves[0].bars[0].voices[0].beats;
+    expect(firstBarBeats[0]?.notes).toHaveLength(2);
+    expect(firstBarBeats[0]?.duration).toBe(8);
+    expect(firstBarBeats[1]?.isRest).toBe(true);
+    expect(firstBarBeats[1]?.duration).toBe(4);
+    expect(score.tracks[0].staves[0].bars[1].voices[0].beats[0]?.duration).toBe(16);
+  });
+
+  it("converts the six-string visual grid into AlphaTex with chords, rests, and bars", () => {
+    const grid = Array.from({ length: 6 }, () => Array.from({ length: 17 }, () => ""));
+    grid[0]![0] = "0";
+    grid[5]![0] = "3";
+    grid[2]![16] = "2";
+
+    const notes = visualTabGridToNotes(grid);
+
+    expect(notes.startsWith(":16 (0.1 3.6) :16 r")).toBe(true);
+    expect(notes.split(" | ")).toHaveLength(2);
+    expect(notes.endsWith(":16 2.3")).toBe(true);
+
+    const parser = new importer.AlphaTexImporter();
+    parser.initFromString(tabNotesToAlphaTex(notes, "Visual tab"), new Settings());
+    const score = parser.readScore();
+    const firstBar = score.tracks[0].staves[0].bars[0].voices[0].beats;
+    const secondBar = score.tracks[0].staves[0].bars[1].voices[0].beats[0];
+
+    expect(firstBar[0]?.notes.map((note) => [note.fret, note.string])).toEqual([[0, 6], [3, 1]]);
+    expect(firstBar).toHaveLength(16);
+    expect(secondBar?.notes[0]).toMatchObject({ fret: 2, string: 4 });
+  });
+
+  it("leaves an empty visual grid blank and rejects out-of-range frets", () => {
+    const grid = Array.from({ length: 6 }, () => Array.from({ length: 16 }, () => ""));
+    expect(visualTabGridToNotes(grid)).toBe("");
+
+    grid[0]![0] = "37";
+    expect(() => visualTabGridToNotes(grid)).toThrow("Use a fret from 0 to 36");
   });
 
   it("rejects malformed or out-of-range fret.string notes", () => {
     expect(() => tabNotesToAlphaTex("0.6 4.x", "Song")).toThrow("Invalid note");
     expect(() => tabNotesToAlphaTex("37.6", "Song")).toThrow("Invalid note");
     expect(() => tabNotesToAlphaTex("0.7", "Song")).toThrow("Invalid note");
+    expect(() => tabNotesToAlphaTex(":7 0.6", "Song")).toThrow("Invalid duration");
+    expect(() => tabNotesToAlphaTex("(0.6 3.6)", "Song")).toThrow("string can only appear once");
   });
 
   it("creates a safe AlphaTex filename from a song title", () => {

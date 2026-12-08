@@ -136,10 +136,10 @@ export function AuthScreen({ mode }: AuthScreenProps) {
                 {isRegister ? t("auth.createTitle") : t("auth.loginTitle")}
               </h1>
               <p className="mt-4 max-w-lg text-sm leading-7 text-[var(--color-sand-2)]">
-                The full app is now private to authenticated users. Confirm your email to activate your account, then sign in to access the Production Studio, Music Toolkit, and Prompt Library.
+                {t("auth.publicAccessInfo")}
               </p>
               <div className="mt-8 space-y-3 text-sm text-[var(--color-sand-2)]">
-                <GlassSurface className="glass-card-soft rounded-[1.5rem] px-4 py-4">Private access to the full studio dashboard</GlassSurface>
+                <GlassSurface className="glass-card-soft rounded-[1.5rem] px-4 py-4">{t("auth.loginRequiredTools")}</GlassSurface>
                 <GlassSurface className="glass-card-soft rounded-[1.5rem] px-4 py-4">User-scoped templates, snapshots, and partitures</GlassSurface>
                 <GlassSurface className="glass-card-soft rounded-[1.5rem] px-4 py-4">Shared Turso-backed song catalog with protected APIs</GlassSurface>
               </div>

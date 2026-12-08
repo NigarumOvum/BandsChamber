@@ -27,15 +27,17 @@
 - FR-008 Better Auth sessions (`better-auth.session_token`) expire after 30
   days; logout deletes the server session, clears the cookie, and clears the
   legacy pre-migration session/cookie.
-- FR-009 Admins list users (email/name/verified/admin + page map), rename
-  non-admins, and set per-page access; admin rows are immutable in UI.
+- FR-009 Admins list users (email/name/verified/admin), rename non-admins, and
+  keep admin rows immutable in UI. ~~Admins also set per-page access~~
+  (2026-12-07: saved grants no longer restrict page availability).
 - FR-010 Bootstrap admin emails are always treated as admin.
 
 ### Access
-- FR-011 Every page except auth requires login (`/login` redirect); gated
-  pages redirect to `/account?denied=<key>` with an explanatory banner.
-- FR-012 Root `/` always renders the Harmony tab for any logged-in user
-  (free access + banner); disallowed `?tab=` normalizes to harmony.
+- FR-011 ~~Every page except auth requires login; gated pages redirect to
+  `/account?denied=<key>`~~ (2026-12-07: route visibility is defined by FR-100).
+- FR-012 ~~Root `/` requires login and uses a free Harmony fallback~~
+  (2026-12-07: the public Music Toolkit is available without an account; see
+  FR-100).
 - FR-013 Tab resolvers fall back to the first allowed tab for missing/invalid
   params; hub APIs reject unauthenticated (401) and non-admin (403) callers.
 
@@ -110,9 +112,10 @@
 ### Prompts
 - FR-029 Templates validate (name, instructions, valid song-field or ≥1 part
   kind) and are strictly per-user.
-- FR-030 Prompt runs require `prompt-library` + `song-studio` access, call
-  Ollama, return `{output,targetLabel,applied}`, and apply writes only to the
-  template's song-field.
+- FR-030 Prompt runs require a signed-in user, call Ollama, return
+  `{output,targetLabel,applied}`, and apply writes only to the template's
+  song-field. ~~Prompt runs also require `prompt-library` + `song-studio`
+  page grants~~ (2026-12-07: page grants no longer gate the feature).
 
 ### Membership & PayPal
 - FR-031 Plans endpoint lists only active plans in order; config endpoint
@@ -264,11 +267,11 @@
   "Explore", "Build"), icon-only mode toggle buttons on mobile (Music/Layers
   icons), responsive controls layout (stacked on mobile), and scrollable
   piano/fretboard containers for mobile overflow.
-- FR-086 Progression client uses simplified titles ("Progressions", "Presets",
-  "Build", "Library"), responsive playback settings (stacked on mobile),
-  icon-only Play/Export/Loop buttons on mobile, smaller chord tiles on mobile
-  (h-20/h-28, w-[3.5rem]/w-[4.5rem]), and proper touch targets (min-h-[32px]/
-  min-h-[44px]).
+- FR-086 Progression client uses a simplified "Progressions" / "Build" title,
+  responsive playback settings (stacked on mobile), icon-only Play/Export/Loop
+  buttons on mobile, smaller chord tiles on mobile (h-20/h-28,
+  w-[3.5rem]/w-[4.5rem]), and proper touch targets (min-h-[32px]/min-h-[44px]).
+  ~~Separate "Presets" / "Library" card~~ — see FR-096.
 - FR-087 Global CSS includes mobile-first utilities: safe area insets for
   notched devices, reduced motion support (prefers-reduced-motion), high
   contrast mode support (prefers-contrast), horizontal overflow prevention,
@@ -322,13 +325,53 @@
   (`-1 st` / `+1 st`) across all bracketed chord tags. The global command palette
   (`⌘K` / `Ctrl+K`) features quick workspace navigation, tool shortcuts, and
   a keyboard shortcuts cheat sheet modal (`?`).
+- FR-096 Home-page Progressions is a single collapsible section. The chord
+  builder (timeline, playback, add/clear) and the preset library (category
+  filter and preset grid, labeled Library / Presets) live in that same card.
+  Loading a preset still fills the timeline in the current key. (2026-11-30)
 - FR-097 Tab Studio creates tabs from compact fret.string notes (for example
-  `0.6` for an open sixth string), with `|` separating bars. Rendering converts
-  the notes to AlphaTex and displays the tablature in AlphaTab; score positions
-  drive the ASCII Tab Output. New tab titles and `.atex` filenames default to
-  the selected song title. Guitar Pro, MusicXML, Capella, and alphaTex files up
-  to 5 MB can also be imported; the legacy grid remains available for existing
-  grid partitures and MIDI/ASCII workflows. (2026-12-02)
+  `0.6` for an open sixth string), chord groups `(0.6 2.5)`, `r` rests, and
+  duration directives such as `:8`, with `|` separating bars. Rendering
+  converts notes to AlphaTex and displays the tablature in AlphaTab; score
+  positions drive rhythm- and articulation-aware ASCII output. New tab titles
+  and `.atex` filenames default to the selected song title. Guitar Pro,
+  MusicXML, Capella, and alphaTex files up to 5 MB can also be imported.
+  ~~A Legacy grid editor switch is exposed alongside AlphaTab.~~ (2026-12-07.)
+  Advanced AlphaTex editing validates source and reports line/column parser
+  diagnostics; syntax snippets insert at the caret. Score controls
+  provide track visibility, mute/solo, volume, pan, and transpose; playback
+  speed, master volume, metronome, count-in, triplet feel, seeking, selected-bar
+  looping, beat/note audition, and MIDI activity; Parchment, slash/numbered
+  notation, spacing, scroll and print controls; SoundFont and audio-output
+  selection; Guitar Pro, AlphaTex, MIDI, WAV, and full-score MusicXML export.
+  Local backing-audio/video supports offset and bar-anchor sync. Per-user,
+  per-score display, playback, mixer, and sync preferences persist without
+  storing local media URLs. (2026-12-02)
+- FR-098 AlphaTab tab composition provides a six-string visual fretboard grid
+  with 16th-note steps, chord entry, and add/remove-bar controls. Edits and
+  title changes automatically re-render the score; advanced AlphaTex source
+  changes validate and re-render automatically, and invalid source diagnostics
+  prevent saving stale content. The AlphaTab score composer has no legacy-grid
+  toggle; existing grid partitures and MIDI/ASCII workflows remain loadable
+  through their compatibility path.
+- FR-099 The PWA install affordance is available in the footer and is not
+  displayed in the sticky navbar.
+- FR-100 Music Toolkit routes and the Membership plan catalog are public.
+  Production Studio, Prompt Library, and Account require a signed-in user;
+  membership status and mutations remain authenticated. Page grants do not
+  restrict app routes or Studio tabs. The Production Studio navbar link is
+  visible to signed-in users; Prompt Library’s navbar link is visible only to
+  the normalized email `b.pdrn.rdz@gmail.com`, while the page itself is
+  available to every signed-in user.
+- FR-101 The public Membership page loads plans and non-secret PayPal config
+  without a session. Selecting a plan, viewing membership/payment history, and
+  checkout operations require sign-in; anonymous selection redirects to login.
+- FR-102 AppShell supports a page-specific Quick Actions slot in the navbar.
+  Production Studio’s keyboard icon opens its shortcuts dialog, and other
+  pages can provide their own controls without sharing Studio shortcuts.
+- FR-103 Production Studio omits the Song workspace eyebrow/title/description
+  row. Shared Production and Filter by band render inside one initially open
+  card, keeping project selection and band filters together.
 
 ## Non-functional requirements
 

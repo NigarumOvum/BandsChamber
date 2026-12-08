@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Crown, Music2, ShieldCheck } from "lucide-react";
 
 import { useI18n } from "@/components/language-provider";
+import { PWAInstallButton } from "@/components/pwa/pwa-install-button";
 import { GlassSurface } from "@/components/ui/glass-surface";
 
 export function AppFooter() {
@@ -72,12 +73,15 @@ export function AppFooter() {
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-stroke)] pt-4">
         <p className="text-[11px] text-[var(--color-sand-2)]">© {year} BandsChamber Studio. {t("footer.rights")}</p>
-        <Link
-          href="/membership"
-          className="glass-pill inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[10px] font-black uppercase tracking-widest text-[var(--color-brass)] transition hover:brightness-110"
-        >
-          <Crown className="h-3.5 w-3.5" /> {t("footer.goPro")}
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <PWAInstallButton />
+          <Link
+            href="/membership"
+            className="glass-pill inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[10px] font-black uppercase tracking-widest text-[var(--color-brass)] transition hover:brightness-110"
+          >
+            <Crown className="h-3.5 w-3.5" /> {t("footer.goPro")}
+          </Link>
+        </div>
       </div>
       </GlassSurface>
     </footer>
