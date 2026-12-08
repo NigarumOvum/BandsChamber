@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Music,
@@ -68,6 +68,21 @@ type ProductionStudioClientProps = {
   initialSongId?: string;
   initialProjectId?: string;
 };
+
+function getSafeBandColor(color: string | null | undefined) {
+  const normalized = color?.trim();
+  return normalized && /^#[\da-f]{6}$/i.test(normalized) ? normalized : null;
+}
+
+function getBandTextColor(color: string) {
+  const channels = color.slice(1).match(/.{2}/g)?.map((channel) => parseInt(channel, 16) / 255);
+  if (!channels || channels.length !== 3) return "white";
+  const [red, green, blue] = channels.map((channel) =>
+    channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
+  );
+  const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  return luminance > 0.179 ? "#111111" : "#ffffff";
+}
 
 const GENRE_PRESETS = ["Rock", "Metal", "Pop", "Electronic", "Jazz", "Hip Hop", "Acoustic", "Indie", "Classical"];
 const KEY_PRESETS = ["C Major", "A Minor", "G Major", "E Minor", "D Major", "B Minor", "F Major", "D Minor", "F# Minor"];
@@ -675,12 +690,13 @@ function ProductionStudioDashboard({
     return projects.find((p) => p.slug === selectedProjectSlug) || null;
   }, [projects, selectedProjectSlug]);
 
+  const activeAccentColor = getSafeBandColor(activeProject?.color);
   const projectButtonStyle = useMemo(() => {
-    if (activeProject?.color) {
+    if (activeAccentColor) {
       return {
-        from: activeProject.color,
-        to: activeProject.color,
-        textColor: 'white'
+        from: activeAccentColor,
+        to: activeAccentColor,
+        textColor: getBandTextColor(activeAccentColor),
       };
     }
     return {
@@ -688,7 +704,13 @@ function ProductionStudioDashboard({
       to: 'var(--color-gold)',
       textColor: 'black'
     };
-  }, [activeProject]);
+  }, [activeAccentColor]);
+  const studioStyle = activeAccentColor
+    ? ({
+        "--color-brass": activeAccentColor,
+        "--color-copper": activeAccentColor,
+      } as CSSProperties)
+    : undefined;
 
   const activeFilterCount =
     [selectedGenre, selectedKey, selectedEmotion, selectedMood, selectedInstrument].filter(
@@ -895,33 +917,36 @@ function ProductionStudioDashboard({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" style={studioStyle}>
       {/* 1. Band & Project Hub Bar */}
-      <GlassSurface className="panel glass-shine overflow-hidden rounded-[1.4rem]">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-stroke)]/40 px-3 py-3 sm:px-5 sm:py-4">
-          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-strong)] text-[var(--color-foreground)] shadow-xs sm:h-9 sm:w-9 sm:rounded-xl">
-              <Users className="h-4 w-4 text-[var(--color-brass)]" />
-            </div>
-            <div className="min-w-0">
-              <div className="eyebrow text-[0.55rem] opacity-75 sm:text-[0.62rem]">
-                Shared Production
+      <GlassSurface className="panel rounded-[1.4rem]">
+        <div className="glass-shine overflow-hidden rounded-t-[1.4rem] border-b border-[var(--color-stroke)]/40 px-3 py-3 sm:px-5 sm:py-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-strong)] text-[var(--color-foreground)] shadow-xs sm:h-9 sm:w-9 sm:rounded-xl">
+                <Users className="h-4 w-4 text-[var(--color-brass)]" />
               </div>
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                <h2 className="truncate text-sm font-bold tracking-tight text-[var(--color-foreground)] sm:text-base">
-                  Bands & Project Workspaces
-                </h2>
-                <span className="glass-pill shrink-0 px-2.5 py-0.5 text-[11px] font-bold text-[var(--color-brass)]">
-                  {projects.length} Bands
-                </span>
+              <div className="min-w-0">
+                <div className="eyebrow text-[0.55rem] opacity-75 sm:text-[0.62rem]">
+                  {t("studio.shared")}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <h2 className="truncate text-sm font-bold tracking-tight text-[var(--color-foreground)] sm:text-base">
+                    {t("studio.bands")}
+                  </h2>
+                  <span className="glass-pill shrink-0 px-2.5 py-0.5 text-[11px] font-bold text-[var(--color-brass)]">
+                    {projects.length} Bands
+                  </span>
+                </div>
               </div>
-              <p className="line-clamp-1 text-[11px] text-[var(--color-sand-2)] sm:text-xs">
-                Organize songs by band and manage collaborators.
-              </p>
             </div>
+
+            <p className="ml-auto max-w-[32rem] text-right text-[11px] text-[var(--color-sand-2)] sm:text-xs">
+              {t("studio.bandsSub")}
+            </p>
           </div>
 
-          <div className="flex min-w-0 flex-wrap items-center gap-2 lg:justify-end">
+          <div className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-2">
             <div className="flex max-w-[32vw] items-center gap-2 overflow-x-auto whitespace-nowrap pb-0.5 sm:max-w-[48vw] xl:max-w-[min(60vw,calc(100vw-38rem))]">
               <span className="mr-1 text-[10px] font-black uppercase tracking-widest text-[var(--color-sand-2)]">
                 Filter by band
@@ -974,7 +999,7 @@ function ProductionStudioDashboard({
                   >
                     <span
                       className="flex h-5 w-5 items-center justify-center rounded-md text-[10px] font-bold text-white"
-                      style={{ backgroundColor: project.color || "#f59e0b" }}
+                      style={{ backgroundColor: getSafeBandColor(project.color) || "#f59e0b" }}
                     >
                       {project.name.charAt(0).toUpperCase()}
                     </span>
@@ -1019,7 +1044,7 @@ function ProductionStudioDashboard({
               <div className="flex items-center gap-3">
                 <div
                   className="flex h-12 w-12 items-center justify-center rounded-2xl text-xl text-white shadow-sm"
-                  style={{ backgroundColor: activeProject.color || "#f59e0b" }}
+                  style={{ backgroundColor: activeAccentColor || "#f59e0b" }}
                 >
                   {activeProject.name.charAt(0).toUpperCase()}
                 </div>
@@ -1027,7 +1052,7 @@ function ProductionStudioDashboard({
                   <div className="flex items-center gap-2">
                     <h3
                       className="text-sm font-bold"
-                      style={{ color: activeProject.color || undefined }}
+                      style={{ color: activeAccentColor || undefined }}
                     >
                       {activeProject.name}
                     </h3>
@@ -1074,119 +1099,132 @@ function ProductionStudioDashboard({
             </div>
           </div>
         ) : null}
-      </GlassSurface>
-      {/* 2. Songs Catalog & Search / Action Bar */}
-      <div className={isStudioModalOpen ? "hidden" : "flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"}>
-        <div className="flex flex-1 flex-wrap items-center gap-2">
-          <span className="text-[11px] font-semibold tabular-nums text-[var(--color-sand-2)]">
-            {filteredSongs.length} of {songs.length} songs
-          </span>
-          <div className="relative min-w-[200px] flex-1 sm:min-w-[240px]">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-sand-2)]" />
-            <input
-              type="text"
-              placeholder="Search songs... (⌘F)"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onFocus={() => setSearchFocused(true)}
-              onBlur={() => setTimeout(() => setSearchFocused(false), 200)}
-              className="field pl-9 text-xs py-2"
-            />
-            <button
-              type="button"
-              onClick={() => setShowCommandPalette(true)}
-              className="absolute right-2 top-1/2 -translate-y-1/2 flex h-6 w-6 items-center justify-center rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-sand-2)] transition hover:text-[var(--color-foreground)]"
-              title="Command palette (⌘K)"
-            >
-              <Command className="h-3 w-3" />
-            </button>
-
-            {/* Search Suggestions Dropdown */}
-            {searchFocused && searchSuggestions.length > 0 && (
-              <div className="absolute top-full left-0 right-0 z-50 mt-2 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-modal-surface)] shadow-xl">
-                {searchSuggestions.map((suggestion, index) => (
-                  <button
-                    key={`${suggestion.type}-${suggestion.value}-${index}`}
-                    type="button"
-                    onClick={() => {
-                      if (suggestion.type === 'song') {
-                        handleOpenStudio(suggestion.value, 'lyrics');
-                      } else if (suggestion.type === 'genre') {
-                        setSelectedGenre(suggestion.value);
-                      } else if (suggestion.type === 'emotion') {
-                        setSelectedEmotion(suggestion.value);
-                      } else if (suggestion.type === 'topic') {
-                        setSearch(suggestion.value);
-                      }
-                      setSearch('');
-                      setSearchFocused(false);
-                    }}
-                    className="flex items-center gap-3 px-4 py-2.5 text-left text-sm text-[var(--color-foreground)] transition hover:bg-[var(--color-surface-soft)]"
-                  >
-                    <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-[var(--color-surface)] text-[10px] font-bold uppercase text-[var(--color-sand-2)]">
-                      {suggestion.type[0]}
-                    </div>
-                    <span className="flex-1">{suggestion.label}</span>
-                    <span className="text-[10px] font-semibold text-[var(--color-sand-2)] capitalize">{suggestion.type}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                if (viewMode === "grid") setViewMode("kanban");
-                else if (viewMode === "kanban") setViewMode("compact");
-                else setViewMode("grid");
-              }}
-              title={`Switch to ${viewMode === "grid" ? "Kanban" : viewMode === "kanban" ? "Compact" : "Grid"} view`}
-              className={`flex h-7 w-7 items-center justify-center rounded-lg border transition ${
-                viewMode !== "grid"
-                  ? "border-[var(--color-brass)] bg-[var(--color-brass)]/10 text-[var(--color-brass)]"
-                  : "border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-sand-2)] hover:text-[var(--color-foreground)]"
-              }`}
-            >
-              {viewMode === "grid" ? <Kanban className="h-3.5 w-3.5" /> : viewMode === "kanban" ? <LayoutGrid className="h-3.5 w-3.5" /> : <List className="h-3.5 w-3.5" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowAdvancedFilters(true)}
-              className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
-                showAdvancedFilters
-                  ? "border-[var(--color-copper)] bg-[var(--color-copper)]/10 text-[var(--color-copper)]"
-                  : "border-[var(--color-border)] bg-[var(--color-surface-soft)] text-[var(--color-sand-2)] hover:text-[var(--color-foreground)]"
-              }`}
-              aria-haspopup="dialog"
-              aria-expanded={showAdvancedFilters}
-            >
-              <Filter className="h-3.5 w-3.5" />
-              <span>Advanced Search</span>
-            </button>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            setNewSongProjectSlug(selectedProjectSlug !== "all" && selectedProjectSlug !== "solo" ? selectedProjectSlug : "");
-            setIsNewSongModalOpen(true);
-          }}
-          className="flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[var(--color-brass)] to-[var(--color-gold)] px-5 py-2.5 text-xs font-bold text-black shadow-md transition hover:brightness-110 active:scale-95"
-          style={{
-            background: `linear-gradient(to right, ${projectButtonStyle.from}, ${projectButtonStyle.to})`,
-            color: projectButtonStyle.textColor
-          }}
+        <div
+          className={
+            isStudioModalOpen
+              ? "hidden"
+              : "flex flex-col gap-3 border-t border-[var(--color-stroke)]/40 px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-4"
+          }
         >
-          <Plus className="h-4 w-4" />
-          <span>New Song</span>
-          <span className="hidden sm:inline text-[10px] opacity-75">⌘N</span>
-        </button>
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            <span className="text-[11px] font-semibold tabular-nums text-[var(--color-sand-2)]">
+              {filteredSongs.length} of {songs.length} songs
+            </span>
+            <div className="relative min-w-[200px] flex-1 sm:min-w-[240px]">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-sand-2)]" />
+              <input
+                type="text"
+                placeholder="Search songs... (⌘F)"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onFocus={() => setSearchFocused(true)}
+                onBlur={() => setTimeout(() => setSearchFocused(false), 200)}
+                className="field pl-9 text-xs py-2"
+              />
+              <button
+                type="button"
+                onClick={() => setShowCommandPalette(true)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 flex h-6 w-6 items-center justify-center rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-sand-2)] transition hover:text-[var(--color-foreground)]"
+                title="Command palette (⌘K)"
+              >
+                <Command className="h-3 w-3" />
+              </button>
 
-      </div>
+              {searchFocused && searchSuggestions.length > 0 ? (
+                <div className="absolute top-full left-0 right-0 z-50 mt-2 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-modal-surface)] shadow-xl">
+                  {searchSuggestions.map((suggestion, index) => (
+                    <button
+                      key={`${suggestion.type}-${suggestion.value}-${index}`}
+                      type="button"
+                      onClick={() => {
+                        if (suggestion.type === "song") {
+                          handleOpenStudio(suggestion.value, "lyrics");
+                        } else if (suggestion.type === "genre") {
+                          setSelectedGenre(suggestion.value);
+                        } else if (suggestion.type === "emotion") {
+                          setSelectedEmotion(suggestion.value);
+                        } else if (suggestion.type === "topic") {
+                          setSearch(suggestion.value);
+                        }
+                        setSearch("");
+                        setSearchFocused(false);
+                      }}
+                      className="flex items-center gap-3 px-4 py-2.5 text-left text-sm text-[var(--color-foreground)] transition hover:bg-[var(--color-surface-soft)]"
+                    >
+                      <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-[var(--color-surface)] text-[10px] font-bold uppercase text-[var(--color-sand-2)]">
+                        {suggestion.type[0]}
+                      </div>
+                      <span className="flex-1">{suggestion.label}</span>
+                      <span className="text-[10px] font-semibold text-[var(--color-sand-2)] capitalize">
+                        {suggestion.type}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  if (viewMode === "grid") setViewMode("kanban");
+                  else if (viewMode === "kanban") setViewMode("compact");
+                  else setViewMode("grid");
+                }}
+                title={`Switch to ${viewMode === "grid" ? "Kanban" : viewMode === "kanban" ? "Compact" : "Grid"} view`}
+                className={`flex h-7 w-7 items-center justify-center rounded-lg border transition ${
+                  viewMode !== "grid"
+                    ? "border-[var(--color-brass)] bg-[var(--color-brass)]/10 text-[var(--color-brass)]"
+                    : "border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-sand-2)] hover:text-[var(--color-foreground)]"
+                }`}
+              >
+                {viewMode === "grid" ? (
+                  <Kanban className="h-3.5 w-3.5" />
+                ) : viewMode === "kanban" ? (
+                  <LayoutGrid className="h-3.5 w-3.5" />
+                ) : (
+                  <List className="h-3.5 w-3.5" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowAdvancedFilters(true)}
+                className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                  showAdvancedFilters
+                    ? "border-[var(--color-copper)] bg-[var(--color-copper)]/10 text-[var(--color-copper)]"
+                    : "border-[var(--color-border)] bg-[var(--color-surface-soft)] text-[var(--color-sand-2)] hover:text-[var(--color-foreground)]"
+                }`}
+                aria-haspopup="dialog"
+                aria-expanded={showAdvancedFilters}
+              >
+                <Filter className="h-3.5 w-3.5" />
+                <span>Advanced Search</span>
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setNewSongProjectSlug(
+                selectedProjectSlug !== "all" && selectedProjectSlug !== "solo" ? selectedProjectSlug : "",
+              );
+              setIsNewSongModalOpen(true);
+            }}
+            className="flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[var(--color-brass)] to-[var(--color-gold)] px-5 py-2.5 text-xs font-bold text-black shadow-md transition hover:brightness-110 active:scale-95"
+            style={{
+              background: `linear-gradient(to right, ${projectButtonStyle.from}, ${projectButtonStyle.to})`,
+              color: projectButtonStyle.textColor,
+            }}
+          >
+            <Plus className="h-4 w-4" />
+            <span>New Song</span>
+            <span className="hidden text-[10px] opacity-75 sm:inline">⌘N</span>
+          </button>
+        </div>
+      </GlassSurface>
 
       <AnimatePresence>
         {showAdvancedFilters && (

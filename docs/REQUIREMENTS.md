@@ -94,18 +94,21 @@
   lines/words/syllables/est-duration, and restores per-user drafts.
 - FR-024 Song Studio persists all metadata fields plus per-instrument
   partitures (auto slot, 5 formats) via API.
-- FR-025 Notation & Audio Studio integrates tab notation and DAW in a unified
-  interface with split-view, view-mode toggles (split/tab/DAW), and
-  sync direction (MIDI-to-tab, tab-to-MIDI). Imports MIDI with comprehensive
-  file upload buttons for MIDI, audio, and session files.
+- FR-025 ~~Notation & Audio Studio integrates tab notation and DAW in a unified
+  interface with split-view, view-mode toggles (split/tab/DAW), and sync
+  direction (MIDI-to-tab, tab-to-MIDI). Imports MIDI with comprehensive file
+  upload buttons for MIDI, audio, and session files.~~ (2026-12-07: Audio DAW
+  moved to its own route; see FR-105.)
 - FR-026 Tab Studio grid edits generate valid ASCII tab; ASCII paste parses
   back; tuning switches preserve string mapping; playback steps with
   loop + playhead jumps. The grid supports a persisted zoom control (60–250 %),
   a `Bar · Beat · subdivision` playhead readout, and auto-follow scrolling
   that keeps the playhead in view. Includes interactive fretboard grid with
   click-to-play, scale overlays, and customizable tunings.
-- FR-027 Studio modal opens any allowed tab for the selected song with
-  split-view, pinned tabs, fullscreen, and exit-save confirmation.
+- FR-027 Studio modal opens available lyrics or notation tabs for the selected
+  song with split-view and fullscreen. ~~Pinned tabs and unconditional
+  exit-save confirmation~~ removed (2026-12-07); a dirty-state exit prompt is
+  specified in FR-106.
 - FR-028 Song comments create/delete per user in localStorage namespaced per
   user.
 
@@ -306,9 +309,8 @@
   support: Users can add multiple fretboards to the Interactive Fretboard Grid,
   each with independent instrument and tuning settings, and remove fretboards.
   Playback schedules note plucks across all fretboard tracks simultaneously.
-  The ASCII Tab Preview dynamically formats and stacks all fretboards. In the
-  Studio Workspace layout, the Tab Preview section is positioned in the final
-  section below the Interactive Fretboard Grid. Selecting a song automatically
+  The ASCII preview dynamically formats and stacks all fretboards and opens in
+  a modal from the Studio Workspace toolbar. Selecting a song automatically
   loads the last saved fretboard composition partiture into the fretboard grid
   and surfaces a notification banner.
 - FR-093 Tab Studio multi-track mixing & MIDI export: Fretboard tracks support
@@ -333,8 +335,10 @@
   `0.6` for an open sixth string), chord groups `(0.6 2.5)`, `r` rests, and
   duration directives such as `:8`, with `|` separating bars. Rendering
   converts notes to AlphaTex and displays the tablature in AlphaTab; score
-  positions drive rhythm- and articulation-aware ASCII output. New tab titles
-  and `.atex` filenames default to the selected song title. Guitar Pro,
+  positions drive rhythm- and articulation-aware ASCII output, available in a
+  toolbar-triggered preview modal. New tab titles and `.atex` filenames default
+  to the selected song title. The toolbar provides save and format-specific
+  export actions. Guitar Pro,
   MusicXML, Capella, and alphaTex files up to 5 MB can also be imported.
   ~~A Legacy grid editor switch is exposed alongside AlphaTab.~~ (2026-12-07.)
   Advanced AlphaTex editing validates source and reports line/column parser
@@ -351,9 +355,12 @@
   with 16th-note steps, chord entry, and add/remove-bar controls. Edits and
   title changes automatically re-render the score; advanced AlphaTex source
   changes validate and re-render automatically, and invalid source diagnostics
-  prevent saving stale content. The AlphaTab score composer has no legacy-grid
-  toggle; existing grid partitures and MIDI/ASCII workflows remain loadable
-  through their compatibility path.
+  prevent saving stale content. A song has one saved AlphaTab score; saving
+  updates it instead of creating a version, and older duplicate AlphaTab score
+  records are removed after a successful save; cleanup failures are surfaced
+  to the user. Saved-composition history is not displayed. The AlphaTab score
+  composer has no legacy-grid toggle; existing grid partitures and MIDI/ASCII
+  workflows remain loadable through their compatibility path.
 - FR-099 The PWA install affordance is available in the footer and is not
   displayed in the sticky navbar.
 - FR-100 Music Toolkit routes and the Membership plan catalog are public.
@@ -370,14 +377,30 @@
   Production Studio’s keyboard icon opens its shortcuts dialog, and other
   pages can provide their own controls without sharing Studio shortcuts.
 - FR-103 Production Studio omits the Song workspace eyebrow/title/description
-  row. Shared Production and Filter by band render in one always-visible,
-  non-collapsible panel, with band filters to the left of the New Band action
-  in the panel header.
+  row. The always-visible, non-collapsible Shared Production card is titled
+  "Bands Workspaces" with its description on the right. Band filters precede
+  New Band in the header; song count, search, view toggle, Advanced Search, and
+  New Song appear together in the card's final row.
 - FR-104 Admins can create registered users with temporary passwords and
   deactivate/reactivate non-admin accounts from Account. Creation requires
   email verification; deactivation revokes sessions and blocks sign-in while
   preserving user data. Confirmation is required, and admins cannot deactivate
   themselves or another admin.
+- FR-105 Audio DAW is a separate signed-in `/daw` page and navbar destination,
+  not a Production Studio modal tab. A user can select a private Solo, band,
+  or song scope and save one DAW project per scope. Solo projects are
+  user-scoped; band writes require owner/editor permissions; song writes follow
+  song edit permissions. MIDI clip and arrangement data persist in the
+  database and per-user local drafts; uploaded audio files remain browser-local
+  and require re-import after reload.
+- FR-106 The Studio exit confirmation appears only when lyrics or notation
+  editors report actual unsaved edits. Save & exit waits for active editor
+  saves; Exit without saving discards the pending edits. Studio tab pinning is
+  removed.
+- FR-107 When a band is selected in Production Studio, valid hex band colors
+  provide the workspace's brass/copper accent for buttons and UI highlights.
+  Site typography uses Barlow Condensed, Source Sans 3, and IBM Plex Mono;
+  the diagonal white glass-shine sweep is absent.
 
 ## Non-functional requirements
 

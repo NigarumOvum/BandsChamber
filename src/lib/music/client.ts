@@ -1,5 +1,7 @@
 import type {
   MusicCollaboratorUser,
+  MusicDawProjectRecord,
+  MusicDawProjectScope,
   MusicPartitureRecord,
   MusicProjectDraftInput,
   MusicProjectRecord,
@@ -86,6 +88,28 @@ export function deleteSongPart(id: string, payload: Record<string, unknown>) {
 
 export function fetchProjects() {
   return requestJson<{ projects: MusicProjectRecord[] }>("/api/music/projects");
+}
+
+export function fetchDawProject(scope: MusicDawProjectScope) {
+  const params = new URLSearchParams({ scopeType: scope.type });
+  if (scope.id) params.set("scopeId", scope.id);
+  return requestJson<{ project: MusicDawProjectRecord | null }>(
+    `/api/music/daw-projects?${params.toString()}`,
+  );
+}
+
+export function saveDawProject(
+  scope: MusicDawProjectScope,
+  input: { title: string; content: unknown },
+) {
+  return requestJson<{ project: MusicDawProjectRecord }>("/api/music/daw-projects", {
+    method: "PUT",
+    body: JSON.stringify({
+      scopeType: scope.type,
+      scopeId: scope.id,
+      ...input,
+    }),
+  });
 }
 
 export function fetchProjectDetail(id: string) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
   Modal,
@@ -93,6 +93,9 @@ export function LyricsLibraryClient({ showLibrary = true }: { showLibrary?: bool
     if (dirty && songId !== selectedSongId) {
       const proceed = window.confirm("You have unsaved changes. Discard them and switch songs?");
       if (!proceed) return;
+      window.dispatchEvent(new CustomEvent("production-studio:dirty-state", {
+        detail: { editorId: `lyrics:${selectedSongId}`, dirty: false },
+      }));
     }
     setLoading(true);
     try {
@@ -188,6 +191,13 @@ export function LyricsLibraryClient({ showLibrary = true }: { showLibrary?: bool
     }
     setDirty(snapshotLyrics(selectedSong) !== savedSnapshotRef.current);
   }, [selectedSong]);
+
+  useEffect(() => {
+    if (!selectedSongId) return;
+    window.dispatchEvent(new CustomEvent("production-studio:dirty-state", {
+      detail: { editorId: `lyrics:${selectedSongId}`, dirty },
+    }));
+  }, [dirty, selectedSongId]);
 
   useEffect(() => {
     const handler = (event: BeforeUnloadEvent) => {
@@ -325,7 +335,7 @@ export function LyricsLibraryClient({ showLibrary = true }: { showLibrary?: bool
     }
   }
 
-  async function persistLyrics() {
+  const persistLyrics = useCallback(async (reportFailure = false) => {
     if (!selectedSong) return;
     setSavingLyrics(true);
     try {
@@ -339,10 +349,21 @@ export function LyricsLibraryClient({ showLibrary = true }: { showLibrary?: bool
       toast.success("Lyrics saved");
     } catch (error) {
       toast.error((error as Error).message);
+      if (reportFailure) throw error;
     } finally {
       setSavingLyrics(false);
     }
-  }
+  }, [selectedSong]);
+
+  useEffect(() => {
+    const handleSaveRequest = (event: Event) => {
+      if (!dirty) return;
+      const promises = (event as CustomEvent<{ promises?: Promise<void>[] }>).detail?.promises;
+      promises?.push(persistLyrics(true));
+    };
+    window.addEventListener("production-studio:save-request", handleSaveRequest);
+    return () => window.removeEventListener("production-studio:save-request", handleSaveRequest);
+  }, [dirty, persistLyrics]);
 
   async function clearLyrics() {
     if (!selectedSong) return;
@@ -357,6 +378,9 @@ export function LyricsLibraryClient({ showLibrary = true }: { showLibrary?: bool
     if (!songId) return;
     try {
       await deleteSong(songId);
+      window.dispatchEvent(new CustomEvent("production-studio:dirty-state", {
+        detail: { editorId: `lyrics:${songId}`, dirty: false },
+      }));
       toast.success("Song deleted");
       const payload = await fetchSongs();
       setSongs(payload.songs);

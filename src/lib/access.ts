@@ -2,7 +2,7 @@ export const MANAGEABLE_PAGES = [
   { key: "prompt-library", label: "Prompt Library", href: "/prompt-library" },
   { key: "lyrics-library", label: "Lyrics Library", href: "/production-studio?tab=lyrics" },
   { key: "song-studio", label: "Song Studio", href: "/production-studio?tab=song" },
-  { key: "daw", label: "Audio DAW", href: "/production-studio?tab=daw" },
+  { key: "daw", label: "Audio DAW", href: "/daw" },
   { key: "tab-studio", label: "Notation/Partitures", href: "/production-studio?tab=notation-audio" },
   { key: "musician-helpers", label: "Musician Helpers", href: "/?tab=tuner" },
   { key: "theory-lab", label: "Theory Lab", href: "/?tab=harmony" },

@@ -10,6 +10,7 @@ import {
   Copy,
   Download,
   Eraser,
+  Eye,
   FastForward,
   Layers,
   Minus,
@@ -26,6 +27,7 @@ import {
   Trash2,
   Undo2,
   Redo2,
+  X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -74,6 +76,7 @@ import {
   MAX_ALPHATAB_SCORE_BYTES,
 } from "@/lib/music/alphatab-score";
 import { alphaTabScorePreferencesKey } from "@/lib/music/alphatab-score-preferences";
+import type { AlphaTabScoreExportActions } from "@/components/music/alphatab-score-viewer";
 
 const AlphaTabScoreViewer = dynamic(
   () => import("@/components/music/alphatab-score-viewer").then((module) => module.AlphaTabScoreViewer),
@@ -416,6 +419,7 @@ export function TabStudioClient() {
   const schedulerRef = useRef<number | null>(null);
   const gridViewportRef = useRef<HTMLDivElement>(null);
   const scoreFileInputRef = useRef<HTMLInputElement>(null);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
 
   const [columnCount, setColumnCount] = useState(16);
   const [fretboards, setFretboards] = useState<FretboardTrack[]>(() => [
@@ -456,6 +460,7 @@ export function TabStudioClient() {
   const [compositionTitle, setCompositionTitle] = useState("");
   const [activeContentKind, setActiveContentKind] = useState<"grid" | "score">("score");
   const [alphaTabScore, setAlphaTabScore] = useState<ActiveAlphaTabScore | null>(null);
+  const [alphaTabExportActions, setAlphaTabExportActions] = useState<AlphaTabScoreExportActions | null>(null);
   const [activeAlphaTabPartitureId, setActiveAlphaTabPartitureId] = useState<string | null>(null);
   const [alphaTabScoreLoaded, setAlphaTabScoreLoaded] = useState(false);
   const [alphaTabAsciiPreview, setAlphaTabAsciiPreview] = useState("");
@@ -476,10 +481,14 @@ export function TabStudioClient() {
   const handleAlphaTabAsciiChange = useCallback((ascii: string) => {
     setAlphaTabAsciiPreview(ascii);
   }, []);
+  const handleAlphaTabExportActionsChange = useCallback((actions: AlphaTabScoreExportActions | null) => {
+    setAlphaTabExportActions(actions);
+  }, []);
   const [savingComposition, setSavingComposition] = useState(false);
-  const [loadingPartitures, setLoadingPartitures] = useState(false);
   const [pastedAscii, setPastedAscii] = useState("");
-  const [showPasteImport, setShowPasteImport] = useState(false);
+  const [isAsciiPreviewOpen, setIsAsciiPreviewOpen] = useState(false);
+  const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
+  const [isExportingWav, setIsExportingWav] = useState(false);
   const [gridViewportWidth, setGridViewportWidth] = useState(0);
   const userId = useCurrentUserId();
   const scorePreferencesKey = useMemo(
@@ -495,6 +504,8 @@ export function TabStudioClient() {
     : TAB_DRAFT_KEY;
   const lastWrittenDraftRef = useRef<string | null>(null);
   const autoLoadedSongIdRef = useRef<string | null>(null);
+  const cleanEditorSnapshotRef = useRef<string | null>(null);
+  const skipDirtyCheckRef = useRef(true);
 
   // Multi-track MIDI separation state
   const [multiTracks, setMultiTracks] = useState<MultiTrackItem[]>([]);
@@ -795,6 +806,18 @@ export function TabStudioClient() {
       noteLength,
     );
   }, [activeContentKind, alphaTabAsciiPreview, fretboards, bpm, timeSignature, noteDivision, noteLength, t]);
+  const canExportAscii = activeContentKind === "grid" || Boolean(alphaTabAsciiPreview);
+  const canExportAlphaTabScore = alphaTabScoreLoaded && Boolean(alphaTabExportActions);
+  const visualTabStepCount = visualTabGrid[0]?.length ?? VISUAL_TAB_STEPS_PER_BAR;
+  const visualTabBarCount = Math.ceil(visualTabStepCount / VISUAL_TAB_STEPS_PER_BAR);
+  const visualTabBeatCount = Math.ceil(visualTabStepCount / 4);
+  const scoreSaveDisabled =
+    !selectedSongId ||
+    savingComposition ||
+    !alphaTabScore ||
+    !alphaTabScoreLoaded ||
+    tabNotesNeedRender ||
+    advancedAlphaTexNeedsRender;
   const gridStepCount = grid[0]?.cells.length ?? columnCount;
   const barCount = Math.ceil(gridStepCount / measureSteps);
   const baseStepWidth = Math.max(34, Math.min(48, (gridViewportWidth - 64) / gridStepCount));
@@ -806,6 +829,37 @@ export function TabStudioClient() {
         subdivision: (playhead % beatSteps) + 1,
       }
     : null;
+
+  useEffect(() => {
+    if (!isExportMenuOpen) return;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && !exportMenuRef.current?.contains(event.target)) {
+        setIsExportMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsExportMenuOpen(false);
+    };
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isExportMenuOpen]);
+
+  useEffect(() => {
+    if (!isAsciiPreviewOpen) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsAsciiPreviewOpen(false);
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [isAsciiPreviewOpen]);
 
   // Keep the playhead in view while playing or when jumping with the keyboard.
   useEffect(() => {
@@ -984,6 +1038,7 @@ export function TabStudioClient() {
   }, []);
 
   useEffect(() => {
+    skipDirtyCheckRef.current = true;
     if (!selectedSongId) {
       setSavedPartitures([]);
       setActivePartitureId(null);
@@ -1007,6 +1062,7 @@ export function TabStudioClient() {
     }
 
     let cancelled = false;
+    setSavedPartitures([]);
     setActivePartitureId(null);
     setActiveAlphaTabPartitureId(null);
     setAlphaTabScore(null);
@@ -1023,37 +1079,36 @@ export function TabStudioClient() {
     setAlphaTexDiagnostics([]);
     setActiveContentKind("score");
     setCompositionTitle(activeSongTitle);
-    setLoadingPartitures(true);
     void fetchPartitures(selectedSongId)
       .then((payload) => {
         if (!cancelled) {
           setSavedPartitures(payload.partitures);
-          // Prefer the latest AlphaTab score; legacy grid compositions stay available below.
+          // Legacy grid compositions stay stored but no longer reopen the retired editor.
           if (payload.partitures.length > 0 && autoLoadedSongIdRef.current !== selectedSongId) {
             const sorted = [...payload.partitures].sort((a, b) => {
               const timeA = new Date(a.updatedAt || a.createdAt).getTime();
               const timeB = new Date(b.updatedAt || b.createdAt).getTime();
               return timeB - timeA;
             });
-            const lastScore = sorted.find((partiture) => partiture.format === ALPHATAB_SCORE_FORMAT);
-            if (lastScore) {
+            const latestAlphaTabScore = sorted.find((partiture) => partiture.format === ALPHATAB_SCORE_FORMAT);
+            if (latestAlphaTabScore) {
               autoLoadedSongIdRef.current = selectedSongId;
-              loadPartiture(lastScore, { autoLoaded: true });
+              loadPartiture(latestAlphaTabScore, { autoLoaded: true });
             }
           }
         }
       })
-      .catch(() => {
-        if (!cancelled) setSavedPartitures([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingPartitures(false);
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          const message = error instanceof Error ? error.message : String(error);
+          toast.error(`${t("tab.scoreLoadError")}: ${message}`);
+        }
       });
 
     return () => {
       cancelled = true;
     };
-  }, [selectedSongId, activeSongTitle]);
+  }, [selectedSongId, activeSongTitle, t]);
 
   useEffect(() => {
     const raw = readStoredRaw(draftKey);
@@ -1172,6 +1227,57 @@ export function TabStudioClient() {
     [fretboards, activeFretboardId, columnCount, bpm, timeSignature, noteDivision, noteLength],
   );
 
+  const editorSnapshotValue = useMemo(
+    () => ({
+      draftSnapshot,
+      visualTabGrid,
+      advancedAlphaTex,
+      scoreContent: alphaTabScore?.content ?? null,
+      compositionTitle,
+    }),
+    [advancedAlphaTex, alphaTabScore?.content, compositionTitle, draftSnapshot, visualTabGrid],
+  );
+  const editorSnapshot = useMemo(
+    () => JSON.stringify(editorSnapshotValue),
+    [editorSnapshotValue],
+  );
+
+  useEffect(() => {
+    const editorId = `tab:${selectedSongId || "solo"}`;
+    if (cleanEditorSnapshotRef.current === null) {
+      cleanEditorSnapshotRef.current = editorSnapshot;
+      skipDirtyCheckRef.current = false;
+      return;
+    }
+    if (skipDirtyCheckRef.current) {
+      cleanEditorSnapshotRef.current = editorSnapshot;
+      skipDirtyCheckRef.current = false;
+      window.dispatchEvent(new CustomEvent("production-studio:dirty-state", {
+        detail: { editorId, dirty: false },
+      }));
+      return;
+    }
+    window.dispatchEvent(new CustomEvent("production-studio:dirty-state", {
+      detail: {
+        editorId,
+        dirty: cleanEditorSnapshotRef.current !== editorSnapshot,
+      },
+    }));
+  }, [editorSnapshot, selectedSongId]);
+
+  const markEditorClean = useCallback((savedTitle?: string) => {
+    cleanEditorSnapshotRef.current = JSON.stringify(savedTitle
+      ? { ...editorSnapshotValue, compositionTitle: savedTitle }
+      : editorSnapshotValue);
+    skipDirtyCheckRef.current = false;
+    window.dispatchEvent(new CustomEvent("production-studio:dirty-state", {
+      detail: {
+        editorId: `tab:${selectedSongId || "solo"}`,
+        dirty: false,
+      },
+    }));
+  }, [editorSnapshotValue, selectedSongId]);
+
   useEffect(() => {
     if (lastWrittenDraftRef.current === draftSnapshot) return;
     const timer = window.setTimeout(() => {
@@ -1181,16 +1287,26 @@ export function TabStudioClient() {
     return () => window.clearTimeout(timer);
   }, [draftSnapshot, draftKey]);
 
-  // Studio exit confirmation ("Save & exit") flushes a local draft of the grid.
+  // Studio exit confirmation saves the current composition and its local recovery draft.
   useEffect(() => {
     const flushDraft = () => {
       writeStored(draftKey, JSON.parse(draftSnapshot));
       lastWrittenDraftRef.current = draftSnapshot;
       toast.success("Tab draft saved locally");
     };
-    window.addEventListener("production-studio:save-request", flushDraft);
-    return () => window.removeEventListener("production-studio:save-request", flushDraft);
-  }, [draftSnapshot, draftKey]);
+    const handleSaveRequest = (event: Event) => {
+      flushDraft();
+      const promises = (event as CustomEvent<{ promises?: Promise<void>[] }>).detail?.promises;
+      if (!promises || !selectedSongId) return;
+      if (activeContentKind === "score" && alphaTabScore) {
+        promises.push(saveAlphaTabScore(true));
+      } else if (activeContentKind === "grid") {
+        promises.push(saveToSongPartiture(true));
+      }
+    };
+    window.addEventListener("production-studio:save-request", handleSaveRequest);
+    return () => window.removeEventListener("production-studio:save-request", handleSaveRequest);
+  }, [activeContentKind, alphaTabScore, draftKey, draftSnapshot, selectedSongId]);
 
   function addBar() {
     setFretboards((current) =>
@@ -1304,6 +1420,7 @@ export function TabStudioClient() {
         return;
       }
 
+      skipDirtyCheckRef.current = true;
       setActiveContentKind("score");
       setAlphaTabScore({
         ...score,
@@ -1341,6 +1458,7 @@ export function TabStudioClient() {
       return;
     }
 
+    skipDirtyCheckRef.current = true;
     setActiveContentKind("grid");
     setAlphaTabScore(null);
     setAlphaTabScoreLoaded(false);
@@ -1425,25 +1543,6 @@ export function TabStudioClient() {
     }
   }
 
-  async function removePartiture(partiture: MusicPartitureRecord) {
-    if (!confirm(`Delete "${partiture.title}"?`)) return;
-    try {
-      await deletePartiture(partiture.id);
-      if (activePartitureId === partiture.id) {
-        setActivePartitureId(null);
-        if (partiture.instrument === "score") setActiveAlphaTabPartitureId(null);
-        setCompositionTitle("");
-      }
-      toast.success(`Deleted "${partiture.title}"`);
-      if (selectedSongId) {
-        const payload = await fetchPartitures(selectedSongId);
-        setSavedPartitures(payload.partitures);
-      }
-    } catch (error) {
-      toast.error((error as Error).message);
-    }
-  }
-
   async function copyAsciiPreview() {
     try {
       await navigator.clipboard.writeText(asciiPreview);
@@ -1471,7 +1570,7 @@ export function TabStudioClient() {
     );
     setColumnCount(parsed[0].cells.length);
     setMultiTracks([]);
-    setShowPasteImport(false);
+    setIsAsciiPreviewOpen(false);
     toast.success(`Pasted ASCII tab imported into ${targetFb.name}`);
   }
 
@@ -1479,7 +1578,7 @@ export function TabStudioClient() {
     try {
       const text = await navigator.clipboard.readText();
       if (!text.trim()) {
-        setShowPasteImport(true);
+        setIsAsciiPreviewOpen(true);
         toast.message("Clipboard is empty — paste your ASCII tab below");
         return;
       }
@@ -1489,7 +1588,7 @@ export function TabStudioClient() {
       const fbTuning = tuningOpts.find((t) => t.id === targetFb.tuningId) || tuningOpts[0];
       const parsed = parseAsciiTab(text, stringsFromTuning(fbTuning));
       if (!parsed) {
-        setShowPasteImport(true);
+        setIsAsciiPreviewOpen(true);
         toast.error("Clipboard text is not valid ASCII tab — review it below and import manually");
         return;
       }
@@ -1498,9 +1597,10 @@ export function TabStudioClient() {
       );
       setColumnCount(parsed[0].cells.length);
       setMultiTracks([]);
+      setIsAsciiPreviewOpen(false);
       toast.success(`ASCII tab pasted from clipboard into ${targetFb.name}`);
     } catch {
-      setShowPasteImport(true);
+      setIsAsciiPreviewOpen(true);
       toast.message("Clipboard read blocked — paste your ASCII tab below");
     }
   }
@@ -1509,6 +1609,25 @@ export function TabStudioClient() {
     downloadBlob("tab-export.txt", asciiPreview, "text/plain");
     toast.success("Tab exported as ASCII text");
   };
+
+  function runScoreExport(action: (() => void) | undefined) {
+    setIsExportMenuOpen(false);
+    action?.();
+  }
+
+  async function exportAlphaTabWav() {
+    if (!canExportAlphaTabScore || !alphaTabExportActions || isExportingWav) return;
+    setIsExportMenuOpen(false);
+    setIsExportingWav(true);
+    try {
+      await alphaTabExportActions.wav();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      toast.error(`${t("tab.scoreExportError")}: ${message}`);
+    } finally {
+      setIsExportingWav(false);
+    }
+  }
 
   async function handleAlphaTabScoreImport(event: ChangeEvent<HTMLInputElement>) {
     const input = event.currentTarget;
@@ -1697,13 +1816,18 @@ export function TabStudioClient() {
     };
   }, [isAdvancedAlphaTexOpen, renderAdvancedAlphaTex]);
 
-  async function saveToSongPartiture() {
+  async function saveToSongPartiture(reportFailure = false) {
     if (!selectedSongId) {
-      toast.error("Select an active song in Production Studio first");
+      const error = new Error("Select an active song in Production Studio first");
+      toast.error(error.message);
+      if (reportFailure) throw error;
       return;
     }
 
-    if (savingComposition) return;
+    if (savingComposition) {
+      if (reportFailure) throw new Error("A composition save is already in progress");
+      return;
+    }
 
     const currentPartiture = savedPartitures.find((partiture) => partiture.id === activePartitureId);
     const primaryFb = fretboards[0] || activeFretboard;
@@ -1728,6 +1852,7 @@ export function TabStudioClient() {
     };
 
     setSavingComposition(true);
+    let compositionWasPersisted = false;
     try {
       const payload = {
         instrument: partitureInstrument,
@@ -1739,34 +1864,43 @@ export function TabStudioClient() {
       const result = currentPartiture
         ? await updatePartiture(currentPartiture.id, payload)
         : await createPartiture(selectedSongId, payload);
+      compositionWasPersisted = true;
       setActivePartitureId(result.partiture.id);
       setCompositionTitle(result.partiture.title);
+      markEditorClean(result.partiture.title);
       const refreshed = await fetchPartitures(selectedSongId);
       setSavedPartitures(refreshed.partitures);
       toast.success(currentPartiture ? "Composition progress saved" : "Composition saved to this song");
     } catch (error) {
       toast.error((error as Error).message);
+      if (reportFailure && !compositionWasPersisted) throw error;
     } finally {
       setSavingComposition(false);
     }
   }
 
-  async function saveAlphaTabScore() {
-    if (!selectedSongId || !alphaTabScore || savingComposition) return;
+  async function saveAlphaTabScore(reportFailure = false) {
+    if (!selectedSongId || !alphaTabScore || savingComposition) {
+      if (reportFailure) throw new Error(t("tab.scoreSaveError"));
+      return;
+    }
 
-    const currentPartiture = savedPartitures.find((partiture) => partiture.id === activeAlphaTabPartitureId);
-    const slot = currentPartiture?.instrument === "score"
-      ? currentPartiture.slot
-      : Math.max(
-          0,
-          ...savedPartitures
-            .filter((partiture) => partiture.instrument === "score")
-            .map((partiture) => partiture.slot),
-        ) + 1;
-    const title = compositionTitle.trim() || currentPartiture?.title || activeSongTitle;
-
+    let scoreWasPersisted = false;
     setSavingComposition(true);
     try {
+      const { partitures } = await fetchPartitures(selectedSongId);
+      setSavedPartitures(partitures);
+      const scorePartitures = partitures
+        .filter((partiture) => partiture.instrument === "score")
+        .sort((left, right) => {
+          const leftTime = new Date(left.updatedAt || left.createdAt).getTime();
+          const rightTime = new Date(right.updatedAt || right.createdAt).getTime();
+          return rightTime - leftTime;
+        });
+      const currentPartiture = scorePartitures.find((partiture) => partiture.id === activeAlphaTabPartitureId)
+        ?? scorePartitures[0];
+      const slot = currentPartiture?.slot ?? 0;
+      const title = compositionTitle.trim() || currentPartiture?.title || activeSongTitle;
       const payload = {
         instrument: "score",
         slot,
@@ -1777,15 +1911,28 @@ export function TabStudioClient() {
       const result = currentPartiture
         ? await updatePartiture(currentPartiture.id, payload)
         : await createPartiture(selectedSongId, payload);
+      scoreWasPersisted = true;
+      const deleteResults = await Promise.allSettled(
+        scorePartitures
+          .filter((partiture) => partiture.id !== result.partiture.id)
+          .map((partiture) => deletePartiture(partiture.id)),
+      );
       setActiveAlphaTabPartitureId(result.partiture.id);
       setActivePartitureId(result.partiture.id);
       setCompositionTitle(result.partiture.title);
+      markEditorClean(result.partiture.title);
       const refreshed = await fetchPartitures(selectedSongId);
       setSavedPartitures(refreshed.partitures);
-      toast.success(currentPartiture ? t("tab.scoreProgressSaved") : t("tab.scoreSaved"));
+      if (deleteResults.some((result) => result.status === "rejected")) {
+        toast.error(t("tab.scoreSaveCleanupError"));
+      } else {
+        toast.success(currentPartiture ? t("tab.scoreProgressSaved") : t("tab.scoreSaved"));
+      }
     } catch (error) {
-      const message = error instanceof Error ? error.message : "";
-      toast.error(`${t("tab.scoreSaveError")}: ${message}`);
+      const message = error instanceof Error ? error.message : String(error);
+      const errorLabel = scoreWasPersisted ? t("tab.scoreSavedRefreshError") : t("tab.scoreSaveError");
+      toast.error(`${errorLabel}: ${message}`);
+      if (reportFailure && !scoreWasPersisted) throw error;
     } finally {
       setSavingComposition(false);
     }
@@ -1935,7 +2082,7 @@ export function TabStudioClient() {
             onChange={(event) => void handleAlphaTabScoreImport(event)}
             aria-label={t("tab.scoreImport")}
           />
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <button
               type="button"
               onClick={startNewTab}
@@ -1952,16 +2099,166 @@ export function TabStudioClient() {
               <Music className="mr-1 inline h-3.5 w-3.5" />
               {t("tab.scoreImport")}
             </button>
+            {activeContentKind === "score" && (
+              <>
+                <input
+                  value={compositionTitle}
+                  onChange={(event) => setCompositionTitle(event.target.value)}
+                  className="field min-w-36 max-w-56 flex-1 py-2 text-sm"
+                  maxLength={100}
+                  placeholder={t("tab.scoreTitlePlaceholder")}
+                  aria-label={t("tab.scoreTitlePlaceholder")}
+                />
+                <button
+                  type="button"
+                  onClick={() => void saveAlphaTabScore()}
+                  disabled={scoreSaveDisabled}
+                  className="glass-pill px-3 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
+                  title={selectedSongId ? t("tab.scoreSave") : t("tab.scoreSaveSelectSong")}
+                >
+                  <Save className="mr-1 inline h-3.5 w-3.5 text-[var(--color-brass)]" />
+                  {savingComposition ? t("tab.scoreSaving") : t("tab.scoreSave")}
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsAsciiPreviewOpen(true)}
+              className="glass-pill px-3 py-2 text-xs font-bold"
+              aria-haspopup="dialog"
+            >
+              <Eye className="mr-1 inline h-3.5 w-3.5" />
+              {t("tab.scorePreviewAscii")}
+            </button>
+            <div className="relative" ref={exportMenuRef}>
+              <button
+                type="button"
+                onClick={() => setIsExportMenuOpen((current) => !current)}
+                className="glass-pill px-3 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={activeContentKind === "score" && !canExportAlphaTabScore}
+                aria-haspopup="menu"
+                aria-expanded={isExportMenuOpen}
+              >
+                <Download className="mr-1 inline h-3.5 w-3.5" />
+                {t("tab.export")}
+              </button>
+              {isExportMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label={t("tab.export")}
+                  className="absolute right-0 z-30 mt-2 min-w-48 rounded-xl border border-white/10 bg-[var(--color-modal-surface)] p-1.5 shadow-2xl"
+                >
+                  {activeContentKind === "grid" ? (
+                    <>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => runScoreExport(exportAsciiTab)}
+                        className="w-full rounded-lg px-3 py-2 text-left text-xs font-semibold transition hover:bg-white/10"
+                      >
+                        {t("tab.scoreExportAscii")}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => runScoreExport(handleExportMidi)}
+                        className="w-full rounded-lg px-3 py-2 text-left text-xs font-semibold transition hover:bg-white/10"
+                      >
+                        {t("tab.scoreExportMidi")}
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => runScoreExport(exportAsciiTab)}
+                        disabled={!alphaTabAsciiPreview}
+                        className="w-full rounded-lg px-3 py-2 text-left text-xs font-semibold transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {t("tab.scoreExportAscii")}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => runScoreExport(alphaTabExportActions?.guitarPro)}
+                        className="w-full rounded-lg px-3 py-2 text-left text-xs font-semibold transition hover:bg-white/10"
+                      >
+                        {t("tab.scoreExportGp")}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => runScoreExport(alphaTabExportActions?.alphaTex)}
+                        className="w-full rounded-lg px-3 py-2 text-left text-xs font-semibold transition hover:bg-white/10"
+                      >
+                        {t("tab.scoreExportTex")}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => runScoreExport(alphaTabExportActions?.musicXml)}
+                        className="w-full rounded-lg px-3 py-2 text-left text-xs font-semibold transition hover:bg-white/10"
+                      >
+                        {t("tab.scoreExportMusicXml")}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => runScoreExport(alphaTabExportActions?.midi)}
+                        className="w-full rounded-lg px-3 py-2 text-left text-xs font-semibold transition hover:bg-white/10"
+                      >
+                        {t("tab.scoreExportMidi")}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => void exportAlphaTabWav()}
+                        disabled={isExportingWav}
+                        className="w-full rounded-lg px-3 py-2 text-left text-xs font-semibold transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {isExportingWav ? t("tab.scoreExporting") : t("tab.scoreExportWav")}
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
         {activeContentKind === "score" && isTabNotesEditorOpen && (
-          <div className="space-y-3 border-t border-white/10 pt-3">
+          <div className="space-y-3 border-t border-[var(--color-border)] pt-3">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
+              <div className="min-w-[220px] flex-1">
                 <div className="eyebrow">{t("tab.scoreVisualInput")}</div>
                 <p className="mt-1 text-xs text-[var(--color-sand-2)]">{t("tab.scoreVisualInputHelp")}</p>
               </div>
               <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="glass-pill px-3 py-2 text-xs font-bold"
+                  aria-expanded={isAdvancedAlphaTexOpen}
+                  onClick={() => {
+                    if (!isAdvancedAlphaTexOpen && !advancedAlphaTex.trim()) {
+                      try {
+                        setAdvancedAlphaTex(
+                          tabNotesToAlphaTex(
+                            tabNotesSource || DEFAULT_TAB_NOTES,
+                            compositionTitle.trim() || activeSongTitle,
+                          ),
+                        );
+                      } catch {
+                        setAdvancedAlphaTex(
+                          tabNotesToAlphaTex(DEFAULT_TAB_NOTES, compositionTitle.trim() || activeSongTitle),
+                        );
+                      }
+                    }
+                    setIsAdvancedAlphaTexOpen((current) => !current);
+                    setIsTabNotesEditorOpen(false);
+                  }}
+                >
+                  {t("tab.scoreAdvancedAlphaTex")}
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -1999,39 +2296,80 @@ export function TabStudioClient() {
                 </button>
               </div>
             </div>
-            <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/15 p-2">
-              <table className="min-w-max border-separate border-spacing-1">
+            <div className="overflow-x-auto rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-soft)] p-3">
+              <table className="min-w-max border-separate border-spacing-0">
                 <thead>
                   <tr>
-                    <th scope="col" className="px-2 text-left text-[10px] font-bold uppercase tracking-wider text-[var(--color-sand-2)]">
+                    <th
+                      scope="col"
+                      rowSpan={3}
+                      className="sticky left-0 z-10 min-w-20 border-b border-[var(--color-stroke)] bg-[var(--color-modal-surface)] px-3 text-left text-[10px] font-bold uppercase tracking-wider text-[var(--color-sand-2)]"
+                    >
                       {t("tab.scoreString")}
                     </th>
-                    {visualTabGrid[0]?.map((_, stepIndex) => (
+                    {Array.from({ length: visualTabBarCount }, (_, barIndex) => (
+                      <th
+                        key={barIndex}
+                        scope="colgroup"
+                        colSpan={Math.min(
+                          VISUAL_TAB_STEPS_PER_BAR,
+                          visualTabStepCount - barIndex * VISUAL_TAB_STEPS_PER_BAR,
+                        )}
+                        className="border-b border-l border-[var(--color-brass)]/60 px-2 pb-1 text-left text-[10px] font-black uppercase tracking-widest text-[var(--color-brass)]"
+                      >
+                        {t("tab.scoreBar")} {barIndex + 1}
+                      </th>
+                    ))}
+                  </tr>
+                  <tr>
+                    {Array.from({ length: visualTabBeatCount }, (_, beatIndex) => (
+                      <th
+                        key={beatIndex}
+                        scope="col"
+                        colSpan={Math.min(4, visualTabStepCount - beatIndex * 4)}
+                        className={`border-b border-[var(--color-stroke)] px-1 py-1 text-center text-[10px] font-bold text-[var(--color-sand-2)] ${
+                          beatIndex % 4 === 0 ? "border-l border-[var(--color-border)]" : ""
+                        }`}
+                      >
+                        {t("tab.scoreBeat")} {(beatIndex % 4) + 1}
+                      </th>
+                    ))}
+                  </tr>
+                  <tr>
+                    {Array.from({ length: visualTabStepCount }, (_, stepIndex) => (
                       <th
                         key={stepIndex}
                         scope="col"
-                        className={`w-10 text-center text-[10px] font-semibold text-[var(--color-sand-2)] ${
-                          stepIndex % VISUAL_TAB_STEPS_PER_BAR === 0 ? "border-l border-[var(--color-brass)]/50" : ""
+                        className={`w-10 border-b border-[var(--color-stroke)] pb-2 text-center font-mono text-[9px] ${
+                          stepIndex % 4 === 0
+                            ? "border-l border-[var(--color-border)] font-bold text-[var(--color-mint)]"
+                            : "text-[var(--color-sand-2)]"
                         }`}
                       >
-                        {(stepIndex % VISUAL_TAB_STEPS_PER_BAR) + 1}
+                        {["1", "e", "&", "a"][stepIndex % 4]}
                       </th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
                   {visualTabGrid.map((row, stringIndex) => (
-                    <tr key={VISUAL_TAB_STRINGS[stringIndex]}>
+                    <tr key={VISUAL_TAB_STRINGS[stringIndex]} className="group">
                       <th
                         scope="row"
-                        className="px-2 text-left font-mono text-xs font-bold text-[var(--color-mint)]"
+                        className="sticky left-0 z-10 border-b border-[var(--color-stroke)] bg-[var(--color-modal-surface)] px-3 py-1 text-left font-mono text-xs font-bold text-[var(--color-mint)]"
                       >
                         {stringIndex + 1} · {VISUAL_TAB_STRINGS[stringIndex]}
                       </th>
                       {row.map((fret, stepIndex) => (
                         <td
                           key={stepIndex}
-                          className={stepIndex % VISUAL_TAB_STEPS_PER_BAR === 0 ? "border-l border-[var(--color-brass)]/50" : ""}
+                          className={`border-b border-[var(--color-stroke)] px-0.5 py-1 ${
+                            stepIndex % VISUAL_TAB_STEPS_PER_BAR === 0
+                              ? "border-l border-[var(--color-brass)]/60"
+                              : stepIndex % 4 === 0
+                                ? "border-l border-[var(--color-border)]"
+                                : ""
+                          }`}
                         >
                           <input
                             type="number"
@@ -2054,7 +2392,10 @@ export function TabStudioClient() {
                               );
                               setVisualTabGridEdited(true);
                             }}
-                            className="field h-8 w-10 px-1 text-center font-mono text-xs font-bold"
+                            placeholder="·"
+                            className={`field h-9 w-10 px-1 text-center font-mono text-xs font-bold transition focus:border-[var(--color-mint)] focus:bg-[var(--color-mint)]/10 ${
+                              fret ? "border-[var(--color-mint)]/30 text-[var(--color-mint)]" : "text-[var(--color-foreground)]"
+                            }`}
                             aria-label={`${t("tab.scoreFret")} · ${t("tab.scoreString")} ${stringIndex + 1} (${VISUAL_TAB_STRINGS[stringIndex]}) · ${t("tab.scoreBar")} ${Math.floor(stepIndex / VISUAL_TAB_STEPS_PER_BAR) + 1} · ${t("tab.scoreStep")} ${(stepIndex % VISUAL_TAB_STEPS_PER_BAR) + 1}`}
                           />
                         </td>
@@ -2068,36 +2409,11 @@ export function TabStudioClient() {
               {tabNotesNeedRender && (
                 <span role="status" className="text-xs text-[var(--color-brass)]">{t("tab.scoreRenderPending")}</span>
               )}
-              <button
-                type="button"
-                className="glass-pill px-3 py-2 text-xs font-bold"
-                aria-expanded={isAdvancedAlphaTexOpen}
-                onClick={() => {
-                  if (!isAdvancedAlphaTexOpen && !advancedAlphaTex.trim()) {
-                    try {
-                      setAdvancedAlphaTex(
-                        tabNotesToAlphaTex(
-                          tabNotesSource || DEFAULT_TAB_NOTES,
-                          compositionTitle.trim() || activeSongTitle,
-                        ),
-                      );
-                    } catch {
-                      setAdvancedAlphaTex(
-                        tabNotesToAlphaTex(DEFAULT_TAB_NOTES, compositionTitle.trim() || activeSongTitle),
-                      );
-                    }
-                  }
-                  setIsAdvancedAlphaTexOpen((current) => !current);
-                  setIsTabNotesEditorOpen(false);
-                }}
-              >
-                {t("tab.scoreAdvancedAlphaTex")}
-              </button>
             </div>
           </div>
         )}
         {activeContentKind === "score" && isAdvancedAlphaTexOpen && (
-          <div className="space-y-3 border-t border-white/10 pt-3">
+          <div className="space-y-3 border-t border-[var(--color-border)] pt-3">
             <div>
               <div className="eyebrow">{t("tab.scoreAlphaTexEditor")}</div>
               <p className="mt-1 text-xs text-[var(--color-sand-2)]">{t("tab.scoreAlphaTexHelp")}</p>
@@ -2190,51 +2506,8 @@ export function TabStudioClient() {
               preferenceStorageKey={scorePreferencesKey}
               onLoadStateChange={handleAlphaTabLoadStateChange}
               onAsciiChange={handleAlphaTabAsciiChange}
+              onExportActionsChange={handleAlphaTabExportActionsChange}
             />
-          </div>
-        )}
-        {activeContentKind === "score" && (
-          <div className="flex flex-wrap items-center gap-2 border-t border-white/10 pt-3">
-            <input
-              value={compositionTitle}
-              onChange={(event) => setCompositionTitle(event.target.value)}
-              className="field min-w-48 flex-1 py-2 text-sm"
-              maxLength={100}
-              placeholder={t("tab.scoreTitlePlaceholder")}
-              aria-label={t("tab.scoreTitlePlaceholder")}
-            />
-            {activeAlphaTabPartitureId && (
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveAlphaTabPartitureId(null);
-                  setActivePartitureId(null);
-                  setCompositionTitle("");
-                }}
-                className="glass-pill px-3 py-2 text-[10px] font-black uppercase tracking-widest"
-              >
-                Save as new
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => void saveAlphaTabScore()}
-              disabled={
-                !selectedSongId ||
-                savingComposition ||
-                !alphaTabScore ||
-                !alphaTabScoreLoaded ||
-                tabNotesNeedRender ||
-                advancedAlphaTexNeedsRender
-              }
-              className="glass-pill px-3 py-2 text-[10px] font-black uppercase tracking-widest disabled:cursor-not-allowed disabled:opacity-50"
-              title={selectedSongId ? "Save this score to the active song" : "Select a song to save this score"}
-            >
-              <Save className="mr-1 inline h-3.5 w-3.5 text-[var(--color-brass)]" />
-              {savingComposition
-                ? "Saving..."
-                : activeAlphaTabPartitureId ? t("tab.scoreSaveProgress") : t("tab.scoreSave")}
-            </button>
           </div>
         )}
       </GlassSurface>
@@ -2910,157 +3183,93 @@ export function TabStudioClient() {
         </GlassSurface>
       </div>}
 
-      {/* Final Section: Tab Preview & Saved Compositions */}
-      <section className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        {/* Tab Preview (2 cols on lg) */}
-        <div className="lg:col-span-2">
-          <GlassSurface className="panel glass-shine flex h-full flex-col justify-between rounded-[1.75rem] p-5">
-            <div>
-              <div className="mb-3 flex items-center justify-between">
+      {isAsciiPreviewOpen && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setIsAsciiPreviewOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="tab-ascii-preview-title"
+            className="w-full max-w-4xl"
+          >
+            <GlassSurface className="panel glass-shine max-h-[90vh] overflow-y-auto rounded-[1.75rem] p-5">
+              <div className="mb-4 flex items-start justify-between gap-4">
                 <div>
-                  <div className="eyebrow">Tab Preview</div>
-                  <h4 className="text-base font-black">ASCII Tab Output</h4>
+                  <div className="eyebrow">{t("tab.scorePreviewAscii")}</div>
+                  <h2 id="tab-ascii-preview-title" className="text-lg font-black">
+                    {t("tab.scoreAsciiOutput")}
+                  </h2>
                   {activeContentKind === "score" && alphaTabAsciiPreview && (
-                    <p className="mt-1 text-[10px] text-[var(--color-sand-2)]">{t("tab.scoreAsciiSimplified")}</p>
+                    <p className="mt-1 text-xs text-[var(--color-sand-2)]">{t("tab.scoreAsciiSimplified")}</p>
                   )}
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => void copyAsciiPreview()}
-                    className="glass-pill px-3 py-1.5 text-[10px] font-black uppercase tracking-widest hover:border-[var(--color-mint)]"
-                    type="button"
-                    disabled={activeContentKind === "score" && !alphaTabAsciiPreview}
-                    title="Copy ASCII tab to clipboard"
-                  >
-                    <ClipboardCopy className="mr-1 inline h-3 w-3" />
-                    Copy
-                  </button>
-                  <button
-                    onClick={exportAsciiTab}
-                    className="glass-pill px-3 py-1.5 text-[10px] font-black uppercase tracking-widest hover:border-[var(--color-brass)]"
-                    type="button"
-                    disabled={activeContentKind === "score" && !alphaTabAsciiPreview}
-                    title="Export ASCII tab to file"
-                  >
-                    <Download className="mr-1 inline h-3 w-3" />
-                    Export ASCII
-                  </button>
-                  {activeContentKind === "grid" && (
-                    <button
-                      onClick={handleExportMidi}
-                      className="glass-pill px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-[var(--color-mint)] border-[var(--color-mint)]/30 hover:bg-[var(--color-mint)]/10"
-                      type="button"
-                      title="Export tab as Standard MIDI File (.mid)"
-                    >
-                      <Download className="mr-1 inline h-3 w-3" />
-                      Export MIDI
-                    </button>
-                  )}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsAsciiPreviewOpen(false)}
+                  className="glass-pill flex h-10 w-10 shrink-0 items-center justify-center"
+                  aria-label={t("common.close")}
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-              <pre className="max-h-72 select-all overflow-auto rounded-[1rem] border border-white/8 bg-black/25 p-3 font-mono text-[11px] leading-5 text-white">
+              <pre className="max-h-[45vh] select-all overflow-auto rounded-xl border border-white/10 bg-black/25 p-4 font-mono text-xs leading-5 text-white">
                 {asciiPreview}
               </pre>
-            </div>
-
-            {/* Paste import */}
-            {activeContentKind === "grid" && <div className="mt-4">
-              {showPasteImport ? (
-                <div className="space-y-2 rounded-[1rem] border border-[var(--color-brass)]/30 bg-black/25 p-3">
-                  <div className="text-[10px] font-black uppercase tracking-widest text-[var(--color-brass)]">
-                    Paste ASCII tab to import
-                  </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => void copyAsciiPreview()}
+                  disabled={!canExportAscii}
+                  className="glass-pill px-3 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <ClipboardCopy className="mr-1 inline h-3.5 w-3.5" />
+                  {t("tab.scoreCopyAscii")}
+                </button>
+                <button
+                  type="button"
+                  onClick={exportAsciiTab}
+                  disabled={!canExportAscii}
+                  className="glass-pill px-3 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Download className="mr-1 inline h-3.5 w-3.5" />
+                  {t("tab.scoreExportAscii")}
+                </button>
+              </div>
+              {activeContentKind === "grid" && (
+                <div className="mt-5 space-y-2 border-t border-white/10 pt-4">
+                  <label
+                    htmlFor="pasted-ascii-tab"
+                    className="text-xs font-bold text-[var(--color-sand-1)]"
+                  >
+                    {t("tab.scorePasteAsciiHelp")}
+                  </label>
                   <textarea
+                    id="pasted-ascii-tab"
                     value={pastedAscii}
                     onChange={(event) => setPastedAscii(event.target.value)}
-                    rows={5}
+                    rows={6}
                     placeholder={"e |---|---|...|\nB |---|---|...|"}
-                    className="field font-mono text-[11px]"
+                    className="field font-mono text-xs"
                   />
-                  <div className="flex gap-2">
-                    <button
-                      onClick={importPastedAscii}
-                      className="glass-pill flex-1 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest"
-                      type="button"
-                    >
-                      Import pasted tab
-                    </button>
-                    <button
-                      onClick={() => setShowPasteImport(false)}
-                      className="glass-pill px-3 py-1.5 text-[10px] font-black uppercase tracking-widest"
-                      type="button"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  onClick={() => setShowPasteImport(true)}
-                  className="w-full rounded-[1rem] border border-dashed border-white/10 px-3 py-2 text-[10px] font-black uppercase tracking-widest text-[var(--color-sand-2)] transition hover:border-[var(--color-brass)]/50 hover:text-white"
-                  type="button"
-                >
-                  <ClipboardPaste className="mr-1 inline h-3 w-3" />
-                  Or paste ASCII here to import
-                </button>
-              )}
-            </div>}
-          </GlassSurface>
-        </div>
-
-        {/* Saved Compositions (1 col on lg) */}
-        <div>
-          <GlassSurface className="panel glass-shine flex h-full flex-col rounded-[1.75rem] p-5">
-            <div className="mb-3 flex items-center justify-between">
-              <div>
-                <div className="eyebrow">Saved Compositions · {savedPartitures.length}</div>
-                <h4 className="text-base font-black">Partitures</h4>
-              </div>
-              <Music className="h-4 w-4 text-[var(--color-brass)]" />
-            </div>
-
-            {loadingPartitures ? (
-              <p className="mt-2 text-sm text-[var(--color-sand-2)]">Loading...</p>
-            ) : !selectedSongId ? (
-              <p className="mt-2 text-xs text-[var(--color-sand-2)]">Pick an active song above to load saved tabs.</p>
-            ) : savedPartitures.length === 0 ? (
-              <p className="mt-2 text-xs text-[var(--color-sand-2)]">No saved partitures for this song yet.</p>
-            ) : (
-              <div className="max-h-80 flex-1 space-y-2 overflow-auto pr-0.5">
-                {savedPartitures.map((partiture) => (
-                  <div
-                    key={partiture.id}
-                    className={`song-list-item flex items-center gap-2 rounded-[1rem] px-3 py-2 ${
-                      activePartitureId === partiture.id ? "border border-[var(--color-mint)]/40 bg-[var(--color-mint)]/5" : ""
-                    }`}
+                  <button
+                    type="button"
+                    onClick={importPastedAscii}
+                    disabled={!pastedAscii.trim()}
+                    className="glass-pill px-3 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    <button
-                      className="min-w-0 flex-1 text-left"
-                      onClick={() => loadPartiture(partiture)}
-                      type="button"
-                      title={partiture.format === ALPHATAB_SCORE_FORMAT ? t("tab.scoreViewer") : t("tab.loadIntoGrid")}
-                    >
-                      <div className="truncate text-xs font-bold">{partiture.title}</div>
-                      <div className="text-[10px] uppercase tracking-wider text-[var(--color-sand-2)]">
-                        {partiture.instrument} · slot {partiture.slot}
-                      </div>
-                    </button>
-                    <button
-                      onClick={() => void removePartiture(partiture)}
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/10 text-[var(--color-sand-2)] transition hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-400"
-                      type="button"
-                      title={`Delete "${partiture.title}"`}
-                      aria-label={`Delete "${partiture.title}"`}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </GlassSurface>
+                    <ClipboardPaste className="mr-1 inline h-3.5 w-3.5" />
+                    {t("tab.scoreImportPasted")}
+                  </button>
+                </div>
+              )}
+            </GlassSurface>
+          </div>
         </div>
-      </section>
+      )}
     </div>
   );
 }

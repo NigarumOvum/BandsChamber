@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Music, Music2, WandSparkles } from "lucide-react";
+import { AudioWaveform, Music, Music2, WandSparkles } from "lucide-react";
 
 import Link from "next/link";
 import Image from "next/image";
@@ -19,6 +19,7 @@ import { getCurrentUser } from "@/lib/auth";
 const PAGE_ICONS: Record<string, ReactNode> = {
   "Music Toolkit": <Music className="h-5 w-5 text-[var(--color-copper)]" />,
   "Production Studio": <Music2 className="h-5 w-5 text-[var(--color-berry)]" />,
+  "Audio DAW": <AudioWaveform className="h-5 w-5 text-[var(--color-copper)]" />,
   "Prompt Library": <WandSparkles className="h-5 w-5 text-[var(--color-purple)]" />,
 };
 
@@ -34,6 +35,7 @@ const PROMPT_LIBRARY_NAV_EMAIL = "b.pdrn.rdz@gmail.com";
 
 const navItems: NavItemConfig[] = [
   { href: "/production-studio", label: "Production Studio", icon: "production", requiresUser: true },
+  { href: "/daw", label: "Audio DAW", icon: "daw", requiresUser: true },
   { href: "/prompt-library", label: "Prompt Library", icon: "prompt-library", requiresUser: true, email: PROMPT_LIBRARY_NAV_EMAIL },
 ];
 
@@ -112,7 +114,7 @@ export async function AppShell({
           {/* Divider */}
           <div className="hidden h-5 w-px shrink-0 bg-[var(--color-border)] sm:block" />
 
-          {/* Nav links: toolkit first (harmony, progressions), then app (Production Studio, Prompt Library) */}
+          {/* Nav links: toolkit first, then the signed-in studio destinations */}
           <nav className="order-3 w-full min-w-0 flex-none overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:order-none sm:flex-1">
             <div className="flex items-center gap-1.5 px-0.5">
               {toolkitLinks}

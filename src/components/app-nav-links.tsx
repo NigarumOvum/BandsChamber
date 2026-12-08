@@ -2,17 +2,18 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Disc3, ScrollText, type LucideIcon } from "lucide-react";
+import { AudioWaveform, Disc3, ScrollText, type LucideIcon } from "lucide-react";
 import { Tooltip } from "@heroui/react";
 
 import { useI18n } from "@/components/language-provider";
 import type { DictKey } from "@/lib/i18n/dictionaries";
 
-export type AppNavIconId = "production" | "prompt-library";
+export type AppNavIconId = "production" | "prompt-library" | "daw";
 
 const NAV_ICONS: Record<AppNavIconId, LucideIcon> = {
   production: Disc3,
   "prompt-library": ScrollText,
+  daw: AudioWaveform,
 };
 
 type NavItem = {
@@ -39,10 +40,15 @@ export function AppNavLinks({ items }: AppNavLinksProps) {
             ? t("nav.production")
             : item.icon === "prompt-library"
               ? t("nav.prompts")
-              : item.label;
-        const help = t(
-          (item.icon === "production" ? "navHelp.production" : "navHelp.prompts") as DictKey,
-        );
+              : item.icon === "daw"
+                ? t("nav.daw")
+                : item.label;
+        const helpKey: DictKey = item.icon === "production"
+          ? "navHelp.production"
+          : item.icon === "prompt-library"
+            ? "navHelp.prompts"
+            : "navHelp.daw";
+        const help = t(helpKey);
 
         return (
           <Tooltip

@@ -1,25 +1,23 @@
 "use client";
 
-import { useEffect, useState, Suspense, useMemo, useCallback } from "react";
+import { useEffect, useRef, useState, Suspense, useMemo, useCallback } from "react";
 import dynamic from "next/dynamic";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   X,
   Mic2,
   Music2,
-  AudioWaveform,
   Maximize2,
   Minimize2,
   Disc3,
   Layers,
   Columns,
-  Pin,
-  PinOff,
 } from "lucide-react";
 import { Spinner } from "@heroui/react";
+import { toast } from "sonner";
 
 import { useProductionSong } from "@/components/music/production-song-context";
-import { useCurrentUserId, usePersistentState, userKey, writeStored } from "@/lib/persist";
+import { useCurrentUserId, userKey, writeStored } from "@/lib/persist";
 import { useI18n } from "@/components/language-provider";
 import type { DictKey } from "@/lib/i18n/dictionaries";
 import type { MusicSongSummary, MusicProjectRecord } from "@/lib/music/types";
@@ -27,19 +25,16 @@ import type { MusicSongSummary, MusicProjectRecord } from "@/lib/music/types";
 const tabLoaders = {
   lyrics: () => import("@/components/music/lyrics-library-client").then((module) => module.ProductionStudioLyricsClient),
   "notation-audio": () => import("@/components/music/notation-audio-studio").then((module) => module.NotationAudioStudio),
-  daw: () => import("@/components/music/daw-client").then((module) => module.DawClient),
 } as const;
 
 const tabPanels: Record<string, ReturnType<typeof dynamic>> = {
   lyrics: dynamic(() => tabLoaders.lyrics().then((Component) => ({ default: Component })), { ssr: false }),
   "notation-audio": dynamic(() => tabLoaders["notation-audio"]().then((Component) => ({ default: Component })), { ssr: false }),
-  daw: dynamic(() => tabLoaders.daw().then((Component) => ({ default: Component })), { ssr: false }),
 } as const;
 
 const STUDIO_TABS: Array<{ id: string; labelKey: DictKey; icon: typeof Music2; description: string }> = [
   { id: "lyrics", labelKey: "tabs.lyrics", icon: Mic2, description: "Lyrics editor, rhyming & syllables" },
   { id: "notation-audio", labelKey: "tabs.notation-audio", icon: Layers, description: "Tab notation and partitures" },
-  { id: "daw", labelKey: "tabs.audio", icon: AudioWaveform, description: "Audio DAW" },
 ];
 
 type ProductionStudioModalProps = {
@@ -73,11 +68,9 @@ export function ProductionStudioModal({
   const [secondaryTab, setSecondaryTab] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isSplitView, setIsSplitView] = useState(false);
-  const [pinnedTabIds, setPinnedTabIds] = usePersistentState<string[]>("studio_pinned_tabs", [], { userId });
-  const pinnedTabs = useMemo(() => new Set(pinnedTabIds), [pinnedTabIds]);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
-
-  // Pinned tabs persist automatically per user via usePersistentState.
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const dirtyEditorIdsRef = useRef(new Set<string>());
 
   const toggleSplitView = useCallback(() => {
     setIsSplitView(!isSplitView);
@@ -92,36 +85,57 @@ export function ProductionStudioModal({
     setIsFullscreen(!isFullscreen);
   }, [isFullscreen]);
 
-  const togglePinTab = useCallback((tabId: string) => {
-    setPinnedTabIds((prev) =>
-      prev.includes(tabId) ? prev.filter((id) => id !== tabId) : [...prev, tabId],
-    );
-  }, [setPinnedTabIds]);
-
   useEffect(() => {
+    if (!isOpen) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (isOpen) setShowExitConfirm(false);
+    setShowExitConfirm(false);
   }, [isOpen]);
 
-  const requestClose = useCallback(() => {
-    setShowExitConfirm(true);
+  useEffect(() => {
+    const handleDirtyState = (event: Event) => {
+      const detail = (event as CustomEvent<{ editorId?: string; dirty?: boolean }>).detail;
+      if (!detail?.editorId) return;
+      if (detail.dirty) dirtyEditorIdsRef.current.add(detail.editorId);
+      else dirtyEditorIdsRef.current.delete(detail.editorId);
+      setHasUnsavedChanges(dirtyEditorIdsRef.current.size > 0);
+    };
+
+    window.addEventListener("production-studio:dirty-state", handleDirtyState);
+    return () => window.removeEventListener("production-studio:dirty-state", handleDirtyState);
   }, []);
 
-  const confirmExit = useCallback((save: boolean) => {
+  const requestClose = useCallback(() => {
+    if (hasUnsavedChanges) {
+      setShowExitConfirm(true);
+      return;
+    }
+    dirtyEditorIdsRef.current.clear();
+    onClose();
+  }, [hasUnsavedChanges, onClose]);
+
+  const confirmExit = useCallback(async (save: boolean) => {
     if (save) {
+      const pendingSaves: Promise<void>[] = [];
+      window.dispatchEvent(new CustomEvent("production-studio:save-request", {
+        detail: { promises: pendingSaves },
+      }));
       try {
-        window.dispatchEvent(new CustomEvent("production-studio:save-request"));
-        writeStored(
-          userId ? userKey(userId, "studio_last_session") : "studio_last_session",
-          { songId: selectedSongId, tab: activeTab, at: Date.now() },
-        );
-      } catch {
-        // storage unavailable — still exit
+        await Promise.all(pendingSaves);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        toast.error(`${t("common.saveError")}: ${message}`);
+        return;
       }
+      writeStored(
+        userId ? userKey(userId, "studio_last_session") : "studio_last_session",
+        { songId: selectedSongId, tab: activeTab, at: Date.now() },
+      );
     }
     setShowExitConfirm(false);
+    dirtyEditorIdsRef.current.clear();
+    setHasUnsavedChanges(false);
     onClose();
-  }, [activeTab, onClose, selectedSongId, userId]);
+  }, [activeTab, onClose, selectedSongId, t, userId]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -172,7 +186,7 @@ export function ProductionStudioModal({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose, isSplitView, secondaryTab, toggleSplitView, toggleFullscreen, setActiveTab, togglePinTab, activeTab, pinnedTabs, requestClose, showExitConfirm, visibleTabs]);
+  }, [isOpen, isSplitView, secondaryTab, toggleSplitView, toggleFullscreen, requestClose, showExitConfirm, visibleTabs]);
 
   const activeSong = useMemo(
     () => songs.find((s) => s.id === selectedSongId) || songs[0] || null,
@@ -263,7 +277,6 @@ export function ProductionStudioModal({
                   const Icon = tab.icon;
                   const isActive = activeTab === tab.id;
                   const isSecondaryActive = secondaryTab === tab.id;
-                  const isPinned = pinnedTabs.has(tab.id);
                   const label = t(tab.labelKey);
                   return (
                     <button
@@ -283,10 +296,6 @@ export function ProductionStudioModal({
                           setActiveTab(tab.id);
                         }
                       }}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        togglePinTab(tab.id);
-                      }}
                       className={`relative flex items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all ${
                         isActive
                           ? "bg-[var(--color-surface-strong)] text-[var(--color-foreground)] shadow-md border border-[var(--color-border)]"
@@ -301,7 +310,6 @@ export function ProductionStudioModal({
                         }`}
                       />
                       <span>{label}</span>
-                      {isPinned && <Pin className="h-3 w-3 text-[var(--color-brass)]" />}
                       {isActive && (
                         <motion.div
                           layoutId="activeStudioTab"
@@ -312,19 +320,6 @@ export function ProductionStudioModal({
                   );
                 })}
 
-                {/* Pin Toggle Button */}
-                <button
-                  type="button"
-                  onClick={() => togglePinTab(activeTab)}
-                  title={pinnedTabs.has(activeTab) ? "Unpin current tab" : "Pin current tab"}
-                  className={`flex h-7 w-7 items-center justify-center rounded-lg border transition ${
-                    pinnedTabs.has(activeTab)
-                      ? "border-[var(--color-brass)] bg-[var(--color-brass)]/10 text-[var(--color-brass)]"
-                      : "border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-sand-2)] hover:text-[var(--color-foreground)]"
-                  }`}
-                >
-                  {pinnedTabs.has(activeTab) ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
-                </button>
               </div>
 
               {/* Actions: Split View, Fullscreen & Close */}
@@ -416,8 +411,7 @@ export function ProductionStudioModal({
                       {t("common.saveProgressTitle")}
                     </h3>
                     <p className="mt-1 text-xs text-[var(--color-sand-2)]">
-                      Your Notation/Partitures grid is kept as a local draft, and the DAW
-                      session autosaves. Save a snapshot so you can resume right here.
+                      {t("common.unsavedChangesDescription")}
                     </p>
                     <div className="mt-4 flex flex-col gap-2">
                       <button

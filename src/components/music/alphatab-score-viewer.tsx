@@ -11,11 +11,8 @@ import {
   type model,
 } from "@coderline/alphatab";
 import {
-  Download,
   Eye,
   EyeOff,
-  FileAudio,
-  FileMusic,
   Maximize2,
   Minimize2,
   Music2,
@@ -45,6 +42,15 @@ type AlphaTabScoreViewerProps = {
   preferenceStorageKey: string | null;
   onLoadStateChange: (loaded: boolean) => void;
   onAsciiChange: (ascii: string) => void;
+  onExportActionsChange: (actions: AlphaTabScoreExportActions | null) => void;
+};
+
+export type AlphaTabScoreExportActions = {
+  guitarPro: () => void;
+  alphaTex: () => void;
+  musicXml: () => void;
+  midi: () => void;
+  wav: () => Promise<void>;
 };
 
 type TrackMix = { muted: boolean; solo: boolean; volume: number; pan: number; transpose: number };
@@ -105,6 +111,7 @@ export function AlphaTabScoreViewer({
   preferenceStorageKey,
   onLoadStateChange,
   onAsciiChange,
+  onExportActionsChange,
 }: AlphaTabScoreViewerProps) {
   const { t } = useI18n();
   const hostRef = useRef<HTMLDivElement>(null);
@@ -120,7 +127,6 @@ export function AlphaTabScoreViewer({
   const [trackMixes, setTrackMixes] = useState<TrackMix[]>([]);
   const [visibleTrackIndexes, setVisibleTrackIndexes] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [isExportingAudio, setIsExportingAudio] = useState(false);
   const [showAdvancedControls, setShowAdvancedControls] = useState(false);
   const [layoutMode, setLayoutMode] = useState<LayoutMode>(LayoutMode.Page);
   const [notation, setNotation] = useState({ tabs: true, standard: true, slash: false, numbered: false });
@@ -767,10 +773,9 @@ export function AlphaTabScoreViewer({
     setIsPlaying(false);
   }
 
-  async function exportAudio() {
+  const exportAudio = useCallback(async () => {
     const api = apiRef.current;
     if (!api?.score) return;
-    setIsExportingAudio(true);
     let audioExporter: Awaited<ReturnType<AlphaTabApi["exportAudio"]>> | null = null;
     try {
       const settings = new synth.AudioExportOptions();
@@ -789,11 +794,10 @@ export function AlphaTabScoreViewer({
       setError(exportError instanceof Error ? exportError.message : t("tab.scoreExportError"));
     } finally {
       audioExporter?.destroy();
-      setIsExportingAudio(false);
     }
-  }
+  }, [fileName, metronome, t]);
 
-  function exportGuitarPro() {
+  const exportGuitarPro = useCallback(() => {
     const api = apiRef.current;
     if (!api?.score) return;
     try {
@@ -804,9 +808,9 @@ export function AlphaTabScoreViewer({
     } catch (exportError) {
       setError(exportError instanceof Error ? exportError.message : t("tab.scoreExportError"));
     }
-  }
+  }, [fileName, t]);
 
-  function exportAlphaTex() {
+  const exportAlphaTex = useCallback(() => {
     const api = apiRef.current;
     if (!api?.score) return;
     try {
@@ -815,9 +819,9 @@ export function AlphaTabScoreViewer({
     } catch (exportError) {
       setError(exportError instanceof Error ? exportError.message : t("tab.scoreExportError"));
     }
-  }
+  }, [fileName, t]);
 
-  function exportMusicXml() {
+  const exportMusicXml = useCallback(() => {
     const api = apiRef.current;
     if (!api?.score) return;
     try {
@@ -829,7 +833,24 @@ export function AlphaTabScoreViewer({
     } catch (exportError) {
       setError(exportError instanceof Error ? exportError.message : t("tab.scoreExportError"));
     }
-  }
+  }, [fileName, t]);
+
+  const exportMidi = useCallback(() => {
+    const api = apiRef.current;
+    if (api?.score) api.downloadMidi();
+  }, []);
+  const exportActions = useMemo<AlphaTabScoreExportActions>(() => ({
+    guitarPro: exportGuitarPro,
+    alphaTex: exportAlphaTex,
+    musicXml: exportMusicXml,
+    midi: exportMidi,
+    wav: exportAudio,
+  }), [exportAlphaTex, exportAudio, exportGuitarPro, exportMidi, exportMusicXml]);
+
+  useEffect(() => {
+    onExportActionsChange(exportActions);
+    return () => onExportActionsChange(null);
+  }, [exportActions, onExportActionsChange]);
 
   return (
     <div className="space-y-3">
@@ -1336,23 +1357,6 @@ export function AlphaTabScoreViewer({
             )}
           </section>
 
-          <section className="flex flex-wrap items-center gap-2 border-t border-white/10 pt-3">
-            <button type="button" className="glass-pill px-2 py-1 text-xs" onClick={exportGuitarPro}>
-              <Download className="mr-1 inline h-3.5 w-3.5" />{t("tab.scoreExportGp")}
-            </button>
-            <button type="button" className="glass-pill px-2 py-1 text-xs" onClick={exportAlphaTex}>
-              <FileMusic className="mr-1 inline h-3.5 w-3.5" />{t("tab.scoreExportTex")}
-            </button>
-            <button type="button" className="glass-pill px-2 py-1 text-xs" onClick={exportMusicXml}>
-              <FileMusic className="mr-1 inline h-3.5 w-3.5" />{t("tab.scoreExportMusicXml")}
-            </button>
-            <button type="button" className="glass-pill px-2 py-1 text-xs" onClick={() => apiRef.current?.downloadMidi()}>
-              <Music2 className="mr-1 inline h-3.5 w-3.5" />{t("tab.scoreExportMidi")}
-            </button>
-            <button type="button" className="glass-pill px-2 py-1 text-xs" onClick={() => void exportAudio()} disabled={isExportingAudio}>
-              <FileAudio className="mr-1 inline h-3.5 w-3.5" />{isExportingAudio ? t("tab.scoreExporting") : t("tab.scoreExportWav")}
-            </button>
-          </section>
         </div>
       )}
 

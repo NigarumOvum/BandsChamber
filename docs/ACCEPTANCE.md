@@ -68,9 +68,14 @@
   filter shows all bands, one band, or Solo and persists per user; collapsed
   entries identify their band by color and accessible label → catalog filters
   find it (active-filter and result counts shown, clear-all works) → modal
-  tabs open → DAW import/play/export → grid↔ASCII round-trip (grid zoom and
+  lyrics/notation modal tabs open → grid↔ASCII round-trip (grid zoom and
   playhead bar/beat readout work) → band assign → collaborator sees the
   shared song. (FR-020–FR-028, FR-089)
+- **Audio DAW**: `/daw` is visible to signed-in users and offers Solo, band,
+  and song project scopes. Saving and reloading restores MIDI notes and
+  arrangement settings; band/song writes respect collaborator edit access.
+  Audio file metadata is retained, but audio files must be re-imported after
+  reload. (FR-105)
 - **Prompts**: create template → run on song via Ollama → preview output →
   apply writes the correct field; denied without both page grants.
   (FR-029–FR-030)
@@ -105,7 +110,7 @@
   Workspace notation / Tab Studio, users can add multiple fretboards with
   distinct instruments/tunings; playback plays across all fretboard tracks
   simultaneously; ASCII preview renders all fretboard tracks dynamically;
-  Tab Preview is positioned at the final section of the page; selecting a song
+  the toolbar opens ASCII preview in a modal; selecting a song
   automatically loads its most recent saved fretboard composition partiture.
   (FR-092)
 - **Studio Workbench Superpowers & UX** (2026-11-28): Fretboard tracks support
@@ -119,23 +124,27 @@
   an open sixth string), chord groups `(0.6 2.5)`, `r` rests, and duration
   directives such as `:8`; `|` separates bars. Import supported Guitar Pro,
   MusicXML, Capella, or alphaTex scores up to 5 MB. Rendering shows the
-  tablature in AlphaTab; the ASCII Tab Output includes score rhythm and
-  articulation details.
+  tablature in AlphaTab; the toolbar-triggered ASCII modal previews the
+  generated output, including score rhythm and articulation details.
   New tab titles and filenames default to the selected song title. Playback,
   cursor, stop, seek, speed, metronome, count-in, selected-bar loops, and note
   audition work.   Track visibility/mute/solo/volume/pan/transpose and score
   layout/notation/zoom/spacing/scroll/print controls work, including Parchment,
   slash/numbered notation, SoundFont and output-device selection, and MIDI
   activity. Advanced AlphaTex inserts at the caret and reports source locations.
-  Guitar Pro, AlphaTex, MIDI, WAV, and full-score MusicXML exports download;
+  Guitar Pro, AlphaTex, MIDI, WAV, and full-score MusicXML exports download
+  from the toolbar's format menu;
   local backing audio/video supports offset and bar-anchor cursor sync.
   Per-user, per-score view and mixer preferences survive reloads without
   persisting local media URLs. New AlphaTab compositions use a six-string
   visual 16th-note grid with chord and bar controls; grid edits and advanced
   AlphaTex edits automatically update the rendered score, while invalid
-  AlphaTex cannot be saved as current. The AlphaTab editor has no legacy-grid
-  switch, and existing grid partitures and MIDI/ASCII workflows remain
-  available through their compatibility path. (FR-097–FR-098)
+  AlphaTex cannot be saved as current. The visual input has bar, beat, and
+  subdivision guides. Saving replaces the song's single AlphaTab score, with
+  no AlphaTab score history panel or "save as new" version action. The
+  AlphaTab editor has no legacy-grid switch, and existing grid partitures and
+  MIDI/ASCII workflows remain available through their compatibility path.
+  (FR-097–FR-098)
 - **Public access and membership**: anonymous users can load the Music Toolkit,
   public aliases, and membership plans; anonymous requests to Account,
   Production Studio, Prompt Library, and private APIs are gated. Membership
@@ -143,16 +152,24 @@
   Production Studio is linked for all signed-in users; Prompt Library’s navbar
   link appears only for `b.pdrn.rdz@gmail.com`. (FR-100–FR-101)
 - **Production Studio compact UI**: the Song workspace title/description row is
-  absent; the navbar keyboard action opens the Studio shortcuts dialog; Shared
-  Production and Filter by band are inside one always-visible,
-  non-collapsible panel, with band filters to the left of the New Band action.
+  absent; the navbar keyboard action opens the Studio shortcuts dialog; the
+  always-visible, non-collapsible Shared Production card is titled "Bands
+  Workspaces", places its description to the right of the title, and keeps band
+  filters before New Band in the header. Song count, search, view toggle,
+  Advanced Search, and New Song appear in its final row.
   (FR-102–FR-103)
+- **Studio exit and visual system**: closing Studio prompts only when the
+  lyrics or notation editor has unsaved edits; Save & exit waits for editor
+  saves, and pin controls are absent. Selecting a band applies its valid hex
+  color to Studio accents. Display/body/mono fonts are Barlow Condensed,
+  Source Sans 3, and IBM Plex Mono; glass surfaces have no diagonal white
+  shine sweep. (FR-106–FR-107)
 
 ## MVP definition (agreed)
 
 **MVP = all currently implemented features, monetization free-first.**
 
-MVP is done when every FR-001–FR-104 passes with:
+MVP is done when every FR-001–FR-107 passes with:
 
 1. PayPal **sandbox or unconfigured** (paid buttons degrade gracefully to
    "not configured"); live payments are Phase 2.

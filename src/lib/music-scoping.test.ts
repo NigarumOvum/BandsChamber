@@ -5,9 +5,11 @@ import {
   createProject,
   createSong,
   deleteSong,
+  getDawProject,
   getSongDetail,
   listProjects,
   listSongs,
+  saveDawProject,
   setMusicDbClientForTests,
   updateProject,
   updateSong,
@@ -116,5 +118,90 @@ describe("song edit permissions", () => {
     await expect(updateProject(project.id, EDITOR, { name: "Renamed" })).rejects.toThrow(
       "Only the project owner can update project settings or member roles",
     );
+  });
+});
+
+describe("DAW project scope permissions", () => {
+  it("keeps Solo projects private to their owner", async () => {
+    await saveDawProject(OWNER, {
+      type: "solo",
+      title: "Private DAW",
+      content: { bpm: 120, layers: [] },
+    });
+
+    expect(await getDawProject(OWNER, { type: "solo" })).toMatchObject({
+      title: "Private DAW",
+      scopeType: "solo",
+    });
+    expect(await getDawProject(STRANGER, { type: "solo" })).toBeNull();
+    await expect(
+      saveDawProject(STRANGER, {
+        type: "solo",
+        id: OWNER,
+        title: "Attempted overwrite",
+        content: { layers: [] },
+      }),
+    ).rejects.toThrow("private to their owner");
+  });
+
+  it("allows band collaborators to read projects but only owners/editors to save", async () => {
+    const project = await createProject(OWNER, {
+      name: "DAW Collaboration Band",
+      memberUserIds: [EDITOR, VIEWER],
+      memberRoles: { [VIEWER]: "viewer" },
+    });
+    await saveDawProject(EDITOR, {
+      type: "band",
+      id: project.id,
+      title: "Band arrangement",
+      content: { bpm: 96, layers: [] },
+    });
+
+    expect(await getDawProject(VIEWER, { type: "band", id: project.id })).toMatchObject({
+      title: "Band arrangement",
+      scopeType: "band",
+    });
+    await expect(
+      saveDawProject(VIEWER, {
+        type: "band",
+        id: project.id,
+        title: "Viewer overwrite",
+        content: { layers: [] },
+      }),
+    ).rejects.toThrow("permission to edit this project");
+  });
+
+  it("applies song edit permissions to song-scoped DAW projects", async () => {
+    const project = await createProject(OWNER, {
+      name: "DAW Song Band",
+      memberUserIds: [EDITOR, VIEWER],
+      memberRoles: { [VIEWER]: "viewer" },
+    });
+    const created = await createSong(OWNER, {
+      title: "DAW-scoped song",
+      project_slug: project.slug,
+    });
+    expect(created).not.toBeNull();
+    const songId = created!.song.id;
+
+    await saveDawProject(EDITOR, {
+      type: "song",
+      id: songId,
+      title: "Song arrangement",
+      content: { bpm: 110, layers: [] },
+    });
+
+    expect(await getDawProject(VIEWER, { type: "song", id: songId })).toMatchObject({
+      title: "Song arrangement",
+      scopeType: "song",
+    });
+    await expect(
+      saveDawProject(VIEWER, {
+        type: "song",
+        id: songId,
+        title: "Viewer overwrite",
+        content: { layers: [] },
+      }),
+    ).rejects.toThrow("permission to edit this song");
   });
 });

@@ -1,13 +1,22 @@
 import type { Metadata, Viewport } from "next";
-import { IBM_Plex_Mono, Space_Grotesk } from "next/font/google";
+import { Barlow_Condensed, IBM_Plex_Mono, Source_Sans_3 } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
 
 import { Providers } from "@/components/providers";
 import "./globals.css";
 
-const headingFont = Space_Grotesk({
-  variable: "--font-space-grotesk",
-  subsets: ["latin"],
+const displayFont = Barlow_Condensed({
+  variable: "--font-barlow-condensed",
+  weight: ["400", "500", "600", "700"],
+  subsets: ["latin", "latin-ext"],
+  display: "swap",
+});
+
+const bodyFont = Source_Sans_3({
+  variable: "--font-source-sans",
+  weight: "variable",
+  subsets: ["latin", "latin-ext", "cyrillic", "cyrillic-ext"],
+  display: "swap",
 });
 
 const monoFont = IBM_Plex_Mono({
@@ -81,7 +90,7 @@ export const metadata: Metadata = {
       {
         rel: "mask-icon",
         url: "/icons/icon.svg",
-        color: "#8b5cf6",
+        color: "#ad5637",
       },
     ],
   },
@@ -89,8 +98,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#8b5cf6" },
-    { media: "(prefers-color-scheme: dark)", color: "#4c1d95" },
+    { media: "(prefers-color-scheme: light)", color: "#ad5637" },
+    { media: "(prefers-color-scheme: dark)", color: "#101515" },
   ],
   width: "device-width",
   initialScale: 1,
@@ -106,7 +115,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${headingFont.variable} ${monoFont.variable} h-full antialiased`}
+      className={`${displayFont.variable} ${bodyFont.variable} ${monoFont.variable} h-full antialiased`}
       data-theme="light"
     >
       <head>
@@ -116,10 +125,10 @@ export default function RootLayout({
         <meta name="apple-mobile-web-app-title" content="BandsChamber" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="application-name" content="BandsChamber Studio" />
-        <meta name="msapplication-TileColor" content="#8b5cf6" />
+        <meta name="msapplication-TileColor" content="#ad5637" />
         <meta name="msapplication-config" content="/browserconfig.xml" />
-        <meta name="theme-color" media="(prefers-color-scheme: light)" content="#8b5cf6" />
-        <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#4c1d95" />
+        <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ad5637" />
+        <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101515" />
       </head>
       <body className="min-h-full flex flex-col bg-[var(--background)] text-[var(--foreground)] transition-colors duration-300">
         <Providers>{children}</Providers>

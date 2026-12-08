@@ -5,6 +5,7 @@ import { MUSIC_B, musicBEn, type MusicBKey } from "@/lib/i18n/dict-music-b";
 const en = {
   "nav.production": "Production Studio",
   "nav.prompts": "Prompt Library",
+  "nav.daw": "Audio DAW",
   "nav.manageAccount": "Manage Account",
   "nav.language": "Language",
 
@@ -57,6 +58,8 @@ const en = {
   "common.saveExit": "Save & exit",
   "common.exitWithoutSaving": "Exit without saving",
   "common.saveProgressTitle": "Save progress before exiting?",
+  "common.unsavedChangesDescription": "You have unsaved edits in this workspace. Save them before leaving or discard them.",
+  "common.saveError": "Could not save your changes",
   "common.current": "Current",
 
   "free.message": "You're browsing with free access — the Harmony tab is open to every member.",
@@ -88,6 +91,7 @@ type Dictionary = Record<DictKey, string>;
 const es = {
   "nav.production": "Estudio de producción",
   "nav.prompts": "Biblioteca de prompts",
+  "nav.daw": "DAW de audio",
   "nav.manageAccount": "Gestionar cuenta",
   "nav.language": "Idioma",
 
@@ -140,6 +144,8 @@ const es = {
   "common.saveExit": "Guardar y salir",
   "common.exitWithoutSaving": "Salir sin guardar",
   "common.saveProgressTitle": "¿Guardar el progreso antes de salir?",
+  "common.unsavedChangesDescription": "Hay cambios sin guardar en este espacio. Guárdalos antes de salir o descártalos.",
+  "common.saveError": "No se pudieron guardar los cambios",
   "common.current": "Actual",
 
   "free.message": "Estás navegando con acceso gratuito — la pestaña de Armonía está abierta a todos los miembros.",
@@ -167,6 +173,7 @@ const es = {
 const de = {
   "nav.production": "Produktionsstudio",
   "nav.prompts": "Prompt-Bibliothek",
+  "nav.daw": "Audio-DAW",
   "nav.manageAccount": "Konto verwalten",
   "nav.language": "Sprache",
 
@@ -219,6 +226,8 @@ const de = {
   "common.saveExit": "Speichern & beenden",
   "common.exitWithoutSaving": "Ohne Speichern beenden",
   "common.saveProgressTitle": "Fortschritt vor dem Beenden speichern?",
+  "common.unsavedChangesDescription": "In diesem Arbeitsbereich gibt es ungespeicherte Änderungen. Speichere sie vor dem Verlassen oder verwerfe sie.",
+  "common.saveError": "Änderungen konnten nicht gespeichert werden",
   "common.current": "Aktuell",
 
   "free.message": "Du surfst mit kostenlosem Zugang — der Harmonie-Tab steht allen Mitgliedern offen.",
@@ -246,6 +255,7 @@ const de = {
 const fr = {
   "nav.production": "Studio de production",
   "nav.prompts": "Bibliothèque de prompts",
+  "nav.daw": "DAW audio",
   "nav.manageAccount": "Gérer le compte",
   "nav.language": "Langue",
 
@@ -298,6 +308,8 @@ const fr = {
   "common.saveExit": "Enregistrer et quitter",
   "common.exitWithoutSaving": "Quitter sans enregistrer",
   "common.saveProgressTitle": "Enregistrer les progrès avant de quitter ?",
+  "common.unsavedChangesDescription": "Des modifications ne sont pas enregistrées dans cet espace. Enregistrez-les avant de quitter ou abandonnez-les.",
+  "common.saveError": "Impossible d’enregistrer vos modifications",
   "common.current": "Actuel",
 
   "free.message": "Vous naviguez avec un accès gratuit — l’onglet Harmonie est ouvert à tous les membres.",
@@ -325,6 +337,7 @@ const fr = {
 const ru = {
   "nav.production": "Студия продакшна",
   "nav.prompts": "Библиотека промптов",
+  "nav.daw": "Аудио DAW",
   "nav.manageAccount": "Управление аккаунтом",
   "nav.language": "Язык",
 
@@ -377,6 +390,8 @@ const ru = {
   "common.saveExit": "Сохранить и выйти",
   "common.exitWithoutSaving": "Выйти без сохранения",
   "common.saveProgressTitle": "Сохранить прогресс перед выходом?",
+  "common.unsavedChangesDescription": "В этом рабочем пространстве есть несохранённые изменения. Сохраните их перед выходом или отмените.",
+  "common.saveError": "Не удалось сохранить изменения",
   "common.current": "Текущий",
 
   "free.message": "Вы просматриваете с бесплатным доступом — вкладка «Гармония» открыта для всех участников.",

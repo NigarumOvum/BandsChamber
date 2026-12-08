@@ -16,8 +16,9 @@
 
 BandsChamber Studio is a public music workspace with a **Toolkit home**
 (timing/metronome, tuner, harmony/theory, progressions), a sign-in-gated
-**Production Studio** (song catalog, bands, lyrics, browser DAW, tab notation,
-song editor), a sign-in-gated **Prompt Library** (local-LLM songwriting
+**Production Studio** (song catalog, bands, lyrics, tab notation, song editor),
+a separate sign-in-gated **Audio DAW** (`/daw`) with Solo/band/song project
+scopes, a sign-in-gated **Prompt Library** (local-LLM songwriting
 prompts), public **Membership plans + PayPal**, and private **Account/Auth**.
 Five UI languages, installable PWA, per-user local drafts.
 

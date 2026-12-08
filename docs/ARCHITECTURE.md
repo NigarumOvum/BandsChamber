@@ -53,8 +53,9 @@ Any new API route must gate private data and mutations (see §5).
 |---|---|---|
 | `/` | Public Music Toolkit hub (Harmony tab + Progressions section below, lazy `dynamic(ssr:false)`) | public |
 | `/music-toolkit`, `/theory-lab`, `/progressions`, `/musician-helpers` | Redirect aliases to `/` | public |
-| `/production-studio?tab=notation\|audio\|lyrics` (+ `song`) | Studio hub shell + song catalog + studio modal; band filters sit beside the New Band action in the Shared Production header | login |
-| `/tab-studio`, `/daw`, `/lyrics-library`, `/song-studio` | Redirect aliases to `/production-studio?tab=…` | login |
+| `/production-studio?tab=notation\|lyrics` (+ `song`) | Studio hub shell + song catalog + lyrics/notation modal; the Shared Production card groups band filters and New Band in its header, with song count/search/actions in its final row | login |
+| `/daw` | Dedicated Audio DAW with Solo, band, and song project scopes | login |
+| `/tab-studio`, `/lyrics-library`, `/song-studio` | Redirect aliases to `/production-studio?tab=…` | login |
 | `/prompt-library` | Prompt templates + runner (full-width library, top-right Create Prompt modal editor, color-enriched details modal) | login |
 | `/membership` | Public plan catalog; signed-in users can manage membership and payments | public catalog; account actions require login |
 | `/account` | Profile and security; admin-only registered-user management | login |
@@ -78,7 +79,8 @@ start (`migrateLegacyAuthData`, idempotent) and can also be migrated with
 metadata), `song_sections` / `song_layers` (name/text/JSON per song),
 `song_partitures` (instrument × slot × format; AlphaTab imports use
 `alphatab-score-v1` with validated JSON/base64 file content and no schema
-migration), `music_task_template`
+migration), `daw_projects` (one project per scope type/ID; Solo is user-scoped
+and band/song scopes use their parent record IDs), `music_task_template`
 (prompt templates), `projects` + `project_members` (owner/editor/viewer).
 
 **Membership** (`src/lib/membership.ts`): `membership_plans` (seeded Free /
@@ -95,6 +97,10 @@ Pro $9.99 mo / Lifetime $149), `membership_subscriptions`
 - Prompt Library is reachable by any signed-in user, but its navbar link is
   shown only when the normalized email matches `b.pdrn.rdz@gmail.com`.
   Production Studio is shown to every signed-in user.
+- Audio DAW is a separate signed-in route. Solo projects are private to the
+  current user; band projects are readable to project collaborators and
+  writable by owners/editors; song projects follow the song's parent-project
+  access rules. Each scope has one saved DAW project.
 - `isAdmin` flag **or** bootstrap email (`BOOTSTRAP_ADMIN_EMAILS`) ⇒ admin.
   `app_page_access` and its admin API remain for legacy record compatibility,
   but page grants no longer gate public pages, Studio tabs, or prompt runs.
@@ -123,11 +129,16 @@ Pro $9.99 mo / Lifetime $149), `membership_subscriptions`
   library (category filter + preset grid) inside the same card — no separate
   "Presets" card and no Chord Voicing Preview.
 - **UI/UX** (2026-11-21): AppShell page titles display contextual icons
-  (Music/Music2/WandSparkles) and stack vertically on mobile. CollapsibleCard
+  (Music/Music2/AudioWaveform/WandSparkles) and stack vertically on mobile. CollapsibleCard
   headers use responsive padding, 44px minimum touch targets, and proper
   chevron button with ARIA labels. All interactive controls maintain WCAG
   2.5.5 touch target minimums. Global CSS includes safe area insets for
   notched devices, reduced motion support, and high contrast mode support.
+- **Visual system**: Barlow Condensed display typography, Source Sans 3 body
+  typography, and IBM Plex Mono data typography complement the warm studio
+  palette. The diagonal glass shine sweep is removed. When Production Studio
+  is filtered to a band, valid hex band colors replace its brass/copper accent
+  tokens for that workspace.
 - **Motion & page transitions** (2026-11-22): `PageTransition`
   (`src/components/page-transition.tsx`) wraps AppShell content and replays a
   CSS `page-enter` fade/lift only when `usePathname()` changes — query-string
@@ -160,25 +171,32 @@ Pro $9.99 mo / Lifetime $149), `membership_subscriptions`
   required) and can deactivate/reactivate non-admin accounts with confirmation;
   deactivation revokes sessions without deleting user data.
 - **Songs**: catalog (owned + project-shared) → detail → sections/layers/
-  partitures → modal tabs (lyrics / DAW / notation) → band assignment.
+  partitures → lyrics/notation modal tabs → band assignment. The Audio DAW is
+  a separate `/daw` page and does not appear in the Studio modal.
   The Songs Library sidebar groups songs by band, sorts band/song names
   alphabetically, and offers an all-bands or single-band filter (including
   Solo). The band filter persists per user, and collapsed song entries use
   the band color and accessible song/band labels. Song entries show the
   band/project badge in its band color; the navbar brand uses the PWA app icon.
-- **DAW**: MIDI import → layers (gain/pan/mute/solo) → tempo-ratio playback →
-  note edit/quantize → JSON manifest export.
+- **DAW**: `/daw` selects a private Solo, band, or song scope → MIDI/audio
+  import → layers (gain/pan/mute/solo) → tempo-ratio playback → note
+  edit/quantize → save the scoped project or export a JSON manifest. MIDI
+  notes and arrangement state persist in `daw_projects`; audio files remain
+  local to the browser and must be re-imported after reload.
 - **Tabs**: compact fret.string notes (`0.6` means open sixth string), chord
   groups, rests, and duration directives (with `|` between bars) are converted
   to AlphaTex and rendered as tablature in
   AlphaTab. New tab titles and `.atex` filenames default to the selected song;
   imports of Guitar Pro, MusicXML, Capella, and alphaTex files up to 5 MB are
   also supported. New compositions use a six-string visual fretboard grid with
-  16th-note steps and automatic debounced score rendering; advanced AlphaTex
+  16th-note steps grouped by bar, beat, and subdivision, with automatic
+  debounced score rendering; advanced AlphaTex
   source also validates and re-renders automatically, reports source locations,
-  and inserts snippets at the caret. The AlphaTab editor has no legacy-grid
-  toggle; old grid partitures and MIDI/ASCII workflows remain on their
-  compatibility path. Playback
+  and inserts snippets at the caret. The toolbar provides one Save action, an
+  ASCII preview modal, and format-specific export actions. Saving replaces the
+  song's single AlphaTab score; legacy grid partitures remain loadable without
+  a saved-compositions history panel. The AlphaTab editor has no legacy-grid
+  toggle. Playback
   controls include track visibility/mixing/transpose, speed/volume, seek,
   metronome/count-in/triplet feel, bar-range looping, beat/note audition, MIDI
   event display, output-device/SoundFont selection, and local backing-media

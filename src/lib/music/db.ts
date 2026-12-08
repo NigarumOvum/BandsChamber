@@ -3,6 +3,8 @@ import { createClient } from "@libsql/client";
 import { ALPHATAB_SCORE_FORMAT, parseStoredAlphaTabScore } from "@/lib/music/alphatab-score";
 import type {
   MusicCollaboratorUser,
+  MusicDawProjectRecord,
+  MusicDawProjectScope,
   MusicPartRecord,
   MusicPartitureRecord,
   MusicProjectDraftInput,
@@ -344,6 +346,23 @@ async function ensureMusicSupportTables() {
   await db.execute(`
     CREATE INDEX IF NOT EXISTS song_partitures_song_idx
     ON song_partitures (song_id, instrument, slot)
+  `);
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS daw_projects (
+      id text PRIMARY KEY NOT NULL,
+      owner_user_id text NOT NULL,
+      scope_type text NOT NULL CHECK (scope_type IN ('solo', 'band', 'song')),
+      scope_id text NOT NULL,
+      title text NOT NULL,
+      content text NOT NULL,
+      created_at text NOT NULL,
+      updated_at text NOT NULL,
+      UNIQUE (scope_type, scope_id)
+    )
+  `);
+  await db.execute(`
+    CREATE INDEX IF NOT EXISTS daw_projects_owner_idx
+    ON daw_projects (owner_user_id, scope_type)
   `);
   await db.execute(`
     CREATE INDEX IF NOT EXISTS songs_user_idx
@@ -1320,6 +1339,108 @@ export async function listProjects(userId: string): Promise<MusicProjectRecord[]
 export async function getProject(id: string, userId: string): Promise<MusicProjectRecord | null> {
   const projects = await listProjects(userId);
   return projects.find((p) => p.id === id || p.slug === id) || null;
+}
+
+async function resolveDawScope(userId: string, scope: MusicDawProjectScope, canEdit: boolean) {
+  if (scope.type !== "solo" && scope.type !== "band" && scope.type !== "song") {
+    throw new Error("Invalid DAW project scope");
+  }
+  if (scope.type === "solo") {
+    if (scope.id && scope.id !== userId) {
+      throw new Error("Solo DAW projects are private to their owner");
+    }
+    return { type: scope.type, id: userId };
+  }
+
+  const scopeId = scope.id?.trim();
+  if (!scopeId) throw new Error("DAW project scope ID is required");
+
+  if (scope.type === "band") {
+    const project = await getProject(scopeId, userId);
+    if (!project) throw new Error("Project not found or access denied");
+    if (canEdit) {
+      const role = project.members.find((member) => member.userId === userId)?.role;
+      if (project.userId !== userId && role !== "owner" && role !== "editor") {
+        throw new Error("You do not have permission to edit this project");
+      }
+    }
+    return { type: scope.type, id: project.id };
+  }
+
+  const song = await getSongDetail(scopeId, userId);
+  if (!song) throw new Error("Song not found");
+  if (canEdit) await requireEditableSong(scopeId, userId);
+  return { type: scope.type, id: song.song.id };
+}
+
+function mapDawProject(row: Record<string, unknown> | undefined): MusicDawProjectRecord | null {
+  if (!row) return null;
+  return {
+    id: String(row.id),
+    ownerUserId: String(row.owner_user_id),
+    scopeType: String(row.scope_type) as MusicDawProjectRecord["scopeType"],
+    scopeId: String(row.scope_id),
+    title: String(row.title),
+    content: String(row.content),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  };
+}
+
+export async function getDawProject(userId: string, scope: MusicDawProjectScope) {
+  await ensureMusicSupportTables();
+  const resolvedScope = await resolveDawScope(userId, scope, false);
+  const db = getMusicClient();
+  const result = await db.execute({
+    sql: `
+      select * from daw_projects
+      where scope_type = ? and scope_id = ?
+      limit 1
+    `,
+    args: [resolvedScope.type, resolvedScope.id],
+  });
+  return mapDawProject(result.rows[0] as Record<string, unknown> | undefined);
+}
+
+export async function saveDawProject(
+  userId: string,
+  input: MusicDawProjectScope & { title: string; content: unknown },
+) {
+  await ensureMusicSupportTables();
+  const resolvedScope = await resolveDawScope(userId, input, true);
+  const title = input.title.trim();
+  if (!title || title.length > 120) throw new Error("DAW project title must be between 1 and 120 characters");
+  if (!input.content || typeof input.content !== "object" || Array.isArray(input.content)) {
+    throw new Error("Invalid DAW project content");
+  }
+  const content = JSON.stringify(input.content);
+  if (Buffer.byteLength(content, "utf8") > 5 * 1024 * 1024) {
+    throw new Error("DAW project content exceeds the 5 MB limit");
+  }
+
+  const db = getMusicClient();
+  const now = isoNow();
+  await db.execute({
+    sql: `
+      insert into daw_projects (id, owner_user_id, scope_type, scope_id, title, content, created_at, updated_at)
+      values (?, ?, ?, ?, ?, ?, ?, ?)
+      on conflict (scope_type, scope_id) do update set
+        title = excluded.title,
+        content = excluded.content,
+        updated_at = excluded.updated_at
+    `,
+    args: [
+      crypto.randomUUID(),
+      userId,
+      resolvedScope.type,
+      resolvedScope.id,
+      title,
+      content,
+      now,
+      now,
+    ],
+  });
+  return getDawProject(userId, { type: resolvedScope.type, id: resolvedScope.id });
 }
 
 export async function createProject(userId: string, input: MusicProjectDraftInput): Promise<MusicProjectRecord> {

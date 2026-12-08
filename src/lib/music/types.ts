@@ -145,6 +145,24 @@ export interface MusicProjectRecord {
   updatedAt: string;
 }
 
+export type MusicDawScopeType = "solo" | "band" | "song";
+
+export interface MusicDawProjectScope {
+  type: MusicDawScopeType;
+  id?: string;
+}
+
+export interface MusicDawProjectRecord {
+  id: string;
+  ownerUserId: string;
+  scopeType: MusicDawScopeType;
+  scopeId: string;
+  title: string;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface MusicProjectMemberRecord {
   id: string;
   projectId: string;

@@ -22,8 +22,10 @@ import { useAudio } from "@/components/music/audio-provider";
 import { useProductionSong } from "@/components/music/production-song-context";
 import { FileUploadButton, MultiFileUploadGroup } from "@/components/music/file-upload-button";
 import { GlassControl, GlassSurface } from "@/components/ui/glass-surface";
+import { useI18n } from "@/components/language-provider";
 import { readStoredRaw, useCurrentUserId, userKey, writeStored } from "@/lib/persist";
-import { createPartiture } from "@/lib/music/client";
+import { fetchDawProject, fetchProjects, saveDawProject } from "@/lib/music/client";
+import type { MusicDawProjectScope, MusicProjectRecord } from "@/lib/music/types";
 import {
   midiNoteName,
   parseMidiFile,
@@ -69,6 +71,7 @@ type StoredDawSession = {
   midiClips: Record<string, StoredMidiClip>;
   selectedAssetId: string | null;
   bpm?: number;
+  modifiedAt?: string;
 };
 
 type MidiHistoryEntry = {
@@ -95,6 +98,21 @@ function getLayerNotes(clip: ParsedMidi | undefined, trackIndex: number): MidiNo
   return clip.tracks.find((track) => track.index === trackIndex)?.notes
     ?? clip.tracks[trackIndex]?.notes
     ?? [];
+}
+
+function parseStoredSession(raw: string): StoredDawSession {
+  const parsed = JSON.parse(raw) as Partial<StoredDawSession>;
+  if (!parsed || !Array.isArray(parsed.layers) || !Array.isArray(parsed.assets)) {
+    throw new Error("Invalid DAW project data");
+  }
+  return {
+    layers: parsed.layers,
+    assets: parsed.assets,
+    midiClips: parsed.midiClips ?? {},
+    selectedAssetId: parsed.selectedAssetId ?? null,
+    bpm: parsed.bpm,
+    modifiedAt: parsed.modifiedAt,
+  };
 }
 
 const SNAP_STEPS_PER_BEAT = 4;
@@ -316,12 +334,14 @@ function PianoRoll({
 
 export function DawClient() {
   const { getAudioContext } = useAudio();
-  const { selectedSongId } = useProductionSong();
+  const { songs } = useProductionSong();
+  const { t } = useI18n();
+  const translateRef = useRef(t);
+  translateRef.current = t;
   const stopPlaybackRef = useRef<(() => void) | null>(null);
   const playbackStartedAtRef = useRef(0);
   const playbackOffsetRef = useRef(0);
   const rafRef = useRef<number | null>(null);
-  const hydratedRef = useRef(false);
   const audioBuffersRef = useRef<Record<string, AudioBuffer>>({});
   const midiUndoHistoryRef = useRef<MidiHistoryEntry[]>([]);
   const midiRedoHistoryRef = useRef<MidiHistoryEntry[]>([]);
@@ -336,35 +356,34 @@ export function DawClient() {
   const [sessionBpm, setSessionBpm] = useState(120);
   const [audioDurations, setAudioDurations] = useState<Record<string, number>>({});
   const [historyAvailability, setHistoryAvailability] = useState({ canUndo: false, canRedo: false });
+  const [scope, setScope] = useState<MusicDawProjectScope>({ type: "solo" });
+  const [projects, setProjects] = useState<MusicProjectRecord[]>([]);
+  const [projectTitle, setProjectTitle] = useState("");
+  const [isLoadingProject, setIsLoadingProject] = useState(true);
+  const [isSavingProject, setIsSavingProject] = useState(false);
+  const [loadedScopeKey, setLoadedScopeKey] = useState("");
+  const lastWrittenDraftRef = useRef<string | null>(null);
+  const localDraftTimerRef = useRef<number | null>(null);
   const userId = useCurrentUserId();
-  const sessionKey = userId ? userKey(userId, DAW_STORAGE_KEY) : DAW_STORAGE_KEY;
+  const scopeKey = `${scope.type}:${scope.id ?? ""}`;
+  const localDraftKey = userId ? userKey(userId, `${DAW_STORAGE_KEY}:${scopeKey}`) : null;
 
-  function applyStoredSession(raw: string | null) {
-    if (!raw) return;
-    const parsed = JSON.parse(raw) as StoredDawSession;
-    if (Array.isArray(parsed.layers)) {
-      setLayers(parsed.layers.map((layer) => ({
-        ...layer,
-        midiTrackIndex: layer.midiTrackIndex ?? 0,
-      })));
+  const applyStoredSession = useCallback((parsed: StoredDawSession) => {
+    setLayers(parsed.layers.map((layer) => ({
+      ...layer,
+      midiTrackIndex: layer.midiTrackIndex ?? 0,
+    })));
+    setAssets(parsed.assets.map((asset) => ({ ...asset })));
+    const restored: Record<string, ParsedMidi> = {};
+    for (const [assetId, stored] of Object.entries(parsed.midiClips)) {
+      restored[assetId] = restoreMidiClip(stored);
     }
-    if (Array.isArray(parsed.assets)) {
-      setAssets(parsed.assets.map((asset) => ({ ...asset })));
-    }
-    if (parsed.midiClips) {
-      const restored: Record<string, ParsedMidi> = {};
-      for (const [assetId, stored] of Object.entries(parsed.midiClips)) {
-        restored[assetId] = restoreMidiClip(stored);
-      }
-      setMidiClips(restored);
-    }
-    if (parsed.selectedAssetId) {
-      setSelectedAssetId(parsed.selectedAssetId);
-    }
-    if (parsed.bpm) {
-      setSessionBpm(parsed.bpm);
-    }
-  }
+    setMidiClips(restored);
+    setSelectedAssetId(parsed.selectedAssetId);
+    setSessionBpm(parsed.bpm ?? 120);
+    audioBuffersRef.current = {};
+    setAudioDurations({});
+  }, []);
 
   const sessionDuration = useMemo(() => {
     let max = 8;
@@ -463,6 +482,23 @@ export function DawClient() {
     [selectedClip, selectedTrackIndex],
   );
   const selectedNote = selectedNotes.find((note) => note.id === selectedNoteId) ?? null;
+  const sessionSnapshot = useMemo<StoredDawSession>(() => ({
+    layers,
+    assets: assets.map(({ id, name, kind, format, size }) => ({ id, name, kind, format, size })),
+    midiClips: Object.fromEntries(
+      Object.entries(midiClips).map(([assetId, clip]) => [assetId, serializeMidiClip(clip)]),
+    ),
+    selectedAssetId,
+    bpm: sessionBpm,
+  }), [assets, layers, midiClips, selectedAssetId, sessionBpm]);
+  const latestSessionSnapshotRef = useRef(sessionSnapshot);
+  const latestLocalDraftKeyRef = useRef(localDraftKey);
+  const latestScopeKeyRef = useRef(scopeKey);
+  const latestLoadedScopeKeyRef = useRef(loadedScopeKey);
+  latestSessionSnapshotRef.current = sessionSnapshot;
+  latestLocalDraftKeyRef.current = localDraftKey;
+  latestScopeKeyRef.current = scopeKey;
+  latestLoadedScopeKeyRef.current = loadedScopeKey;
 
   const updateLayer = useCallback((layerId: string, patch: Partial<LayerRecord>) => {
     setLayers((current) => current.map((layer) => (
@@ -478,51 +514,153 @@ export function DawClient() {
     });
   }, []);
 
-  useEffect(() => {
-    try {
-      // Legacy global session first (instant first paint, migrates old users).
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      applyStoredSession(
-        readStoredRaw(DAW_STORAGE_KEY) ?? readStoredRaw("music-tool-daw-session-v1"),
-      );
-    } catch {
-      // Ignore invalid stored sessions.
-    } finally {
-      hydratedRef.current = true;
-    }
-  }, []);
-
-  // Adopt the per-user session once the login is known.
-  useEffect(() => {
-    if (!userId || !hydratedRef.current) return;
-    try {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      applyStoredSession(readStoredRaw(userKey(userId, DAW_STORAGE_KEY)));
-    } catch {
-      // Ignore invalid stored sessions.
-    }
-  }, [userId]);
-
-  useEffect(() => {
-    if (!hydratedRef.current) return;
-    const payload: StoredDawSession = {
-      layers,
-      assets: assets.map(({ id, name, kind, format, size }) => ({ id, name, kind, format, size })),
-      midiClips: Object.fromEntries(
-        Object.entries(midiClips).map(([assetId, clip]) => [assetId, serializeMidiClip(clip)]),
-      ),
-      selectedAssetId,
-      bpm: sessionBpm,
-    };
-    writeStored(sessionKey, payload);
-  }, [assets, layers, midiClips, selectedAssetId, sessionBpm, sessionKey]);
-
   const stopPlayback = useCallback(() => {
     stopPlaybackRef.current?.();
     stopPlaybackRef.current = null;
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
     rafRef.current = null;
     setIsPlaying(false);
+  }, []);
+
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    void fetchProjects()
+      .then(({ projects: nextProjects }) => {
+        if (!cancelled) setProjects(nextProjects);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          const message = error instanceof Error ? error.message : String(error);
+          toast.error(`${t("daw.loadFailed")}: ${message}`);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [t, userId]);
+
+  useEffect(() => {
+    if (!userId || !localDraftKey) return;
+    let cancelled = false;
+    setIsLoadingProject(true);
+    setLoadedScopeKey("");
+    lastWrittenDraftRef.current = null;
+    stopPlayback();
+
+    const readLocalDraft = () => {
+      const raw = readStoredRaw(localDraftKey);
+      if (!raw) return null;
+      try {
+        return parseStoredSession(raw);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        toast.error(`${translateRef.current("daw.draftLoadFailed")}: ${message}`);
+        return null;
+      }
+    };
+
+    void (async () => {
+      const localDraft = readLocalDraft();
+      try {
+        const { project } = await fetchDawProject(scope);
+        if (cancelled) return;
+        const remoteSession = project ? parseStoredSession(project.content) : null;
+        const localTimestamp = Date.parse(localDraft?.modifiedAt ?? "");
+        const remoteTimestamp = Date.parse(project?.updatedAt ?? "");
+        if (
+          localDraft &&
+          (!project || (Number.isFinite(localTimestamp) && localTimestamp > remoteTimestamp))
+        ) {
+          applyStoredSession(localDraft);
+          if (project) toast.info(translateRef.current("daw.draftRecovered"));
+        } else if (remoteSession) {
+          applyStoredSession(remoteSession);
+        } else {
+          setLayers([]);
+          setAssets([]);
+          setMidiClips({});
+          setSelectedAssetId(null);
+          setSessionBpm(120);
+          audioBuffersRef.current = {};
+          setAudioDurations({});
+        }
+        setProjectTitle(project?.title ?? translateRef.current("daw.defaultTitle"));
+        setLoadedScopeKey(scopeKey);
+      } catch (error) {
+        if (cancelled) return;
+        const message = error instanceof Error ? error.message : String(error);
+        toast.error(`${translateRef.current("daw.loadFailed")}: ${message}`);
+        if (localDraft) {
+          applyStoredSession(localDraft);
+        } else {
+          setLayers([]);
+          setAssets([]);
+          setMidiClips({});
+          setSelectedAssetId(null);
+          setSessionBpm(120);
+          audioBuffersRef.current = {};
+          setAudioDurations({});
+        }
+        setProjectTitle(translateRef.current("daw.defaultTitle"));
+        setLoadedScopeKey(scopeKey);
+      } finally {
+        if (!cancelled) setIsLoadingProject(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    applyStoredSession,
+    localDraftKey,
+    scope,
+    scopeKey,
+    stopPlayback,
+    userId,
+  ]);
+
+  useEffect(() => {
+    if (!localDraftKey || loadedScopeKey !== scopeKey) return;
+    const snapshotKey = JSON.stringify(sessionSnapshot);
+    if (lastWrittenDraftRef.current === null) {
+      lastWrittenDraftRef.current = snapshotKey;
+      return;
+    }
+    if (lastWrittenDraftRef.current === snapshotKey) return;
+    localDraftTimerRef.current = window.setTimeout(() => {
+      writeStored(localDraftKey, {
+        ...sessionSnapshot,
+        modifiedAt: new Date().toISOString(),
+      });
+      lastWrittenDraftRef.current = snapshotKey;
+      localDraftTimerRef.current = null;
+    }, 600);
+    return () => {
+      if (localDraftTimerRef.current !== null) {
+        window.clearTimeout(localDraftTimerRef.current);
+        localDraftTimerRef.current = null;
+      }
+    };
+  }, [loadedScopeKey, localDraftKey, scopeKey, sessionSnapshot]);
+
+  useEffect(() => () => {
+    const snapshotKey = JSON.stringify(latestSessionSnapshotRef.current);
+    if (
+      latestLocalDraftKeyRef.current &&
+      latestLoadedScopeKeyRef.current === latestScopeKeyRef.current &&
+      lastWrittenDraftRef.current !== snapshotKey
+    ) {
+      if (localDraftTimerRef.current !== null) {
+        window.clearTimeout(localDraftTimerRef.current);
+        localDraftTimerRef.current = null;
+      }
+      writeStored(latestLocalDraftKeyRef.current, {
+        ...latestSessionSnapshotRef.current,
+        modifiedAt: new Date().toISOString(),
+      });
+    }
   }, []);
 
   const startPlayback = useCallback(async (fromTime = currentTime) => {
@@ -780,21 +918,8 @@ export function DawClient() {
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(String(reader.result)) as StoredDawSession;
-        if (!Array.isArray(parsed.layers)) throw new Error("Not a valid DAW session file");
-        setLayers(parsed.layers.map((layer) => ({
-          ...layer,
-          midiTrackIndex: layer.midiTrackIndex ?? 0,
-        })));
-        if (Array.isArray(parsed.assets)) setAssets(parsed.assets.map((asset) => ({ ...asset })));
-        if (parsed.midiClips) {
-          const restored: Record<string, ParsedMidi> = {};
-          for (const [assetId, stored] of Object.entries(parsed.midiClips)) {
-            restored[assetId] = restoreMidiClip(stored);
-          }
-          setMidiClips(restored);
-        }
-        if (parsed.selectedAssetId) setSelectedAssetId(parsed.selectedAssetId);
+        const parsed = parseStoredSession(String(reader.result));
+        applyStoredSession(parsed);
         toast.success("Session manifest imported (audio files must be re-imported)");
       } catch (error) {
         toast.error(`Import failed: ${(error as Error).message}`);
@@ -803,48 +928,26 @@ export function DawClient() {
     reader.readAsText(file);
   };
 
-  const saveToSong = async () => {
-    if (!selectedSongId) {
-      toast.error("Open a song in Production Studio first");
-      return;
-    }
-    const manifest = {
-      app: "music-tool-daw",
-      version: 2,
-      exportedAt: new Date().toISOString(),
-      duration: sessionDuration,
-      bpm: sessionBpm,
-      layers: layers.map((layer) => ({
-        name: layer.name,
-        kind: layer.kind,
-        asset: assets.find((asset) => asset.id === layer.assetId)?.name || null,
-        midiTrackIndex: layer.midiTrackIndex,
-        gain: layer.gain,
-        pan: layer.pan,
-        mute: layer.mute,
-        solo: layer.solo,
-      })),
-      assets: assets.map((asset) => ({
-        name: asset.name,
-        kind: asset.kind,
-        format: asset.format,
-        size: asset.size,
-        midi: asset.kind === "midi" && midiClips[asset.id]
-          ? serializeMidiClip(midiClips[asset.id])
-          : null,
-      })),
-    };
+  const saveProject = async () => {
+    if (!userId || !localDraftKey || isLoadingProject || isSavingProject) return;
+    const title = projectTitle.trim() || t("daw.defaultTitle");
+    const content = { ...sessionSnapshot, modifiedAt: new Date().toISOString() };
+    setIsSavingProject(true);
     try {
-      await createPartiture(selectedSongId, {
-        instrument: "other",
-        slot: 1,
-        title: `DAW session ${new Date().toLocaleString()}`,
-        content: JSON.stringify(manifest, null, 2),
-        format: "daw",
-      });
-      toast.success("DAW session saved to song");
+      const { project } = await saveDawProject(scope, { title, content });
+      setProjectTitle(title);
+      if (localDraftTimerRef.current !== null) {
+        window.clearTimeout(localDraftTimerRef.current);
+        localDraftTimerRef.current = null;
+      }
+      writeStored(localDraftKey, { ...content, modifiedAt: project.updatedAt });
+      lastWrittenDraftRef.current = JSON.stringify(sessionSnapshot);
+      toast.success(t("daw.saved"));
     } catch (error) {
-      toast.error(`Failed to save session: ${(error as Error).message}`);
+      const message = error instanceof Error ? error.message : String(error);
+      toast.error(`${t("daw.saveFailed")}: ${message}`);
+    } finally {
+      setIsSavingProject(false);
     }
   };
 
@@ -856,25 +959,7 @@ export function DawClient() {
       version: 2,
       exportedAt: new Date().toISOString(),
       duration: sessionDuration,
-      layers: layers.map((layer) => ({
-        name: layer.name,
-        kind: layer.kind,
-        asset: assets.find((asset) => asset.id === layer.assetId)?.name || null,
-        midiTrackIndex: layer.midiTrackIndex,
-        gain: layer.gain,
-        pan: layer.pan,
-        mute: layer.mute,
-        solo: layer.solo,
-      })),
-      assets: assets.map((asset) => ({
-        name: asset.name,
-        kind: asset.kind,
-        format: asset.format,
-        size: asset.size,
-        midi: asset.kind === "midi" && midiClips[asset.id]
-          ? serializeMidiClip(midiClips[asset.id])
-          : null,
-      })),
+      ...sessionSnapshot,
     };
     const blob = new Blob([JSON.stringify(manifest, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -886,9 +971,85 @@ export function DawClient() {
     toast.success("Session exported with MIDI note data");
   };
 
+  const flushLocalDraft = () => {
+    if (!localDraftKey || loadedScopeKey !== scopeKey) return;
+    if (localDraftTimerRef.current !== null) {
+      window.clearTimeout(localDraftTimerRef.current);
+      localDraftTimerRef.current = null;
+    }
+    const snapshotKey = JSON.stringify(sessionSnapshot);
+    if (lastWrittenDraftRef.current === snapshotKey) return;
+    writeStored(localDraftKey, {
+      ...sessionSnapshot,
+      modifiedAt: new Date().toISOString(),
+    });
+    lastWrittenDraftRef.current = snapshotKey;
+  };
+
+  const handleScopeChange = (value: string) => {
+    let nextScope: MusicDawProjectScope | null = null;
+    if (value === "solo") {
+      nextScope = { type: "solo" };
+    } else {
+      const [type, id] = value.split(":", 2);
+      if ((type === "band" || type === "song") && id) {
+        nextScope = { type, id };
+      } else {
+        return;
+      }
+    }
+    if (!nextScope) return;
+    flushLocalDraft();
+    setScope(nextScope);
+    setProjectTitle(t("daw.defaultTitle"));
+  };
+
   return (
     <div className="animate-fade-up space-y-4">
       <GlassSurface className="panel glass-shine flex flex-wrap items-center justify-between gap-4 rounded-[1.75rem] p-4">
+        <div className="flex w-full flex-wrap items-end gap-3">
+          <label className="min-w-[220px] flex-1 text-[9px] font-black uppercase tracking-widest text-[var(--color-sand-2)]">
+            {t("daw.projectScope")}
+            <select
+              className="field mt-1 text-sm normal-case tracking-normal"
+              value={scope.type === "solo" ? "solo" : `${scope.type}:${scope.id ?? ""}`}
+              onChange={(event) => handleScopeChange(event.target.value)}
+              disabled={isLoadingProject}
+            >
+              <option value="solo">{t("daw.scopeSolo")}</option>
+              <optgroup label={t("daw.scopeBands")}>
+                {projects.map((project) => (
+                  <option key={project.id} value={`band:${project.id}`}>{project.name}</option>
+                ))}
+              </optgroup>
+              <optgroup label={t("daw.scopeSongs")}>
+                {songs.map((song) => (
+                  <option key={song.id} value={`song:${song.id}`}>{song.title}</option>
+                ))}
+              </optgroup>
+            </select>
+          </label>
+          <label className="min-w-[180px] flex-1 text-[9px] font-black uppercase tracking-widest text-[var(--color-sand-2)]">
+            {t("daw.projectTitle")}
+            <input
+              className="field mt-1 text-sm normal-case tracking-normal"
+              value={projectTitle}
+              onChange={(event) => setProjectTitle(event.target.value)}
+              maxLength={120}
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => void saveProject()}
+            disabled={isLoadingProject || isSavingProject || !userId}
+            className="glass-pill flex items-center gap-2 px-4 py-2 text-[10px] font-black uppercase tracking-widest disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Save className="h-3.5 w-3.5" />
+            {isSavingProject ? t("daw.saving") : t("daw.saveProject")}
+          </button>
+        </div>
+        <p className="w-full text-[10px] text-[var(--color-sand-2)]">{t("daw.assetsLocal")}</p>
+
         <div className="flex items-center gap-4">
           <GlassControl>
             <div className="glass-pill flex items-center gap-1 bg-black/40 px-3 py-1.5">
@@ -929,11 +1090,7 @@ export function DawClient() {
           />
           <button type="button" onClick={exportManifest} className="glass-pill flex items-center gap-2 px-3 py-2 text-[10px] font-black uppercase tracking-widest">
             <Download className="h-3.5 w-3.5" />
-            Export Session
-          </button>
-          <button type="button" onClick={() => void saveToSong()} className="glass-pill flex items-center gap-2 px-3 py-2 text-[10px] font-black uppercase tracking-widest">
-            <Save className="h-3.5 w-3.5" />
-            Save to song
+            {t("daw.exportSession")}
           </button>
           <button
             type="button"
