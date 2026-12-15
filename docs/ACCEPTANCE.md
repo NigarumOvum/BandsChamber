@@ -11,8 +11,13 @@
   area. Navbar shows compact harmony link; fullscreen button is next to the page
   title; navbar controls are icon-only. Chord Constructor How-to-Play Play chord
   sounds per instrument and follows inversion; Progressions has no Chord Voicing
-  Preview section. Metronome and Tuner removed from Harmony tab (2026-11-21).
-  (FR-012, FR-016–FR-019, FR-041, FR-042)
+  Preview section. Metronome and Tuner removed from Harmony tab (2026-11-21)
+  and restored as the first section on `/` (`MetronomeTunerSection`:
+  side-by-side `MetronomeCard` and `TunerCard` on desktop, stacked on mobile,
+  persisting collapse state and settings per user, with live metronome
+  parameter adjustments, low-bass-capable NSDF mic pitch detection, mic error
+  feedback, and 5-locale UI strings) (2026-12-14).
+  (FR-012, FR-016–FR-019, FR-041, FR-042, FR-117)
 - **Music theory analysis** (2026-11-21): Roman numeral analysis labels any
   progression in any key/scale; mode interchange detects borrowed chords with
   source mode; cadence detection finds Authentic/Plagal/Half/Deceptive/Backdoor/

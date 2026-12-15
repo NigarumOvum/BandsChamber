@@ -61,7 +61,7 @@ Any new API route must gate private data and mutations (see §5).
 
 | Route | What renders | Gate |
 |---|---|---|
-| `/` | Public, indexable Music Toolkit hub (Harmony tab + Progressions section below, lazy `dynamic(ssr:false)`) | public |
+| `/` | Public, indexable Music Toolkit hub (Metronome & Tuner section first, Harmony/Theory Lab below, and Progressions section at the bottom, lazy `dynamic(ssr:false)`) | public |
 | `/music-toolkit`, `/theory-lab`, `/progressions`, `/musician-helpers` | Redirect aliases to `/` | public |
 | `/production-studio?tab=notation\|lyrics` (+ `song`) | Studio hub shell + song catalog + lyrics/notation modal; the Shared Production card groups band filters and New Band in its header, with song count/search/actions in its final row | login |
 | `/daw` | Dedicated Audio DAW with Solo, band, and song project scopes | login |
@@ -145,7 +145,10 @@ schema initializer clears legacy raw payloads.
 - Harmony tab contains: "Scales & Keyboard" section (piano + fretboard + scale
   explorer) and "Chords" section (constructor with How-to-Play, per-instrument
   Play chord, follows selected inversion). Titles simplified for brevity.
-  Tuner and Metronome have been removed from the Harmony tab (2026-11-21).
+  Tuner and Metronome have been removed from the Harmony tab (2026-11-21);
+  on 2026-12-14, a dedicated Metronome & Tuner section (`MetronomeTunerSection`
+  combining `MetronomeCard` and `TunerCard`) was placed as the first section
+  on `/` above Theory Lab and Progressions.
 - Progressions renders on the home page below the tabbed area as one
   collapsible section: the chord timeline and playback, with the preset
   library (category filter + preset grid) inside the same card — no separate
@@ -286,11 +289,12 @@ schema initializer clears legacy raw payloads.
 - `src/lib/` — `auth.ts`, `access.ts`, `hub-access.ts`, `api.ts`,
   `music/*` (domain libs), `i18n/*`, `persist.ts`, `membership*.ts`
 - `src/lib/music/` domain libs:
-  - **Core**: `notes.ts`, `pitch.ts`, `tunings.ts`, `tab-grid.ts`, `partitures.ts`,
+  - **Core**: `notes.ts`, `pitch.ts` (NSDF pitch detection with DC removal, RMS
+    gate, and parabolic interpolation), `tunings.ts`, `tab-grid.ts`, `partitures.ts`,
     `alphatab-score.ts`,
     `progression-presets.ts` (42 presets across 9 categories), `midi-parser.ts`,
-    `midi-playback.ts`, `metronome-sound.ts`, `instrument-synth.ts`, `keyboard-synth.ts`,
-    `sample-engine.ts`
+    `midi-playback.ts`, `metronome.ts`, `metronome-sound.ts`,
+    `instrument-synth.ts`, `keyboard-synth.ts`, `sample-engine.ts`
   - **Theory analysis** (2026-11-21): `roman-numeral.ts`, `mode-interchange.ts`,
     `cadence-detection.ts`, `chord-substitution.ts`, `scale-chord-compat.ts`,
     `key-signature.ts`, `rhythm-patterns.ts`, `chord-voicing.ts`,

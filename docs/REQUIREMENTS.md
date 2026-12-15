@@ -450,6 +450,19 @@
   drum tracks. Each track remains independently editable and can be previewed
   alone; rendering produces one AlphaTab composition containing all tracks with
   the correct tuning, MIDI instrument, or percussion staff. (2026-12-08)
+- FR-117 The public Music Toolkit home page (`/`) renders a Metronome & Tuner
+  section (`MetronomeTunerSection`, lazy-loaded via `dynamic(ssr:false)`) as
+  its first section above Theory Lab and Progressions. `MetronomeCard` provides
+  40–260 BPM controls, tap tempo, 8 time signatures (`2/4`–`12/8`), 5
+  subdivisions, 5 click timbres, count-in bars, click volume, Speed Trainer
+  auto-ramp, and Gap/Mute training without resetting the bar or count-in when
+  live parameters change. `TunerCard` captures mic audio (with explicit
+  denied/unavailable feedback and 4096-sample NSDF pitch detection supporting
+  low bass frequencies down to 27 Hz), renders a live spectrum and cents gauge,
+  and provides Karplus-Strong/sampled pluck references across 8 stringed
+  instruments (including multi-string guitar and bass presets). Both cards
+  persist open/collapsed state and user preferences per user and expose
+  localized strings in all 5 locales. (2026-12-14)
 
 ## Non-functional requirements
 
